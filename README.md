@@ -8,11 +8,11 @@ A sales agent that answers membership leads 24×7, qualifies them, recommends a 
 
 ## The problem
 
-A fitness chain buys leads from ads and its website. Most of them ask a question (price, nearest centre, which plan) and wait. When nobody answers within minutes, especially after hours, intent fades and the lead goes to a cheaper gym or doesn't start at all. Reps spend their day on the same discovery questions, follow up inconsistently, and nobody can say *why* leads were lost.
+A fitness chain buys leads from ads and its website. Most of them ask one question (the price, the nearest centre, which plan) and wait. When nobody answers within minutes, and most leads arrive after work hours, the intent fades and the lead joins a cheaper gym nearby or never starts. The reps who do answer spend their day on the same five discovery questions, follow up when they remember, and at the end of the month nobody can say *why* the leads that did not buy were lost.
 
 ## Why AI here
 
-High-intent fitness leads lose motivation quickly when questions about pricing, centers, or class formats go unanswered after hours. An AI sales agent responds 24×7 to qualify goals, recommend the right membership tier, and resolve price or schedule objections before intent fades. Automating routine discovery, trial bookings, and follow-ups—while logging daily drop-off reasons—frees human reps to focus on complex closures and retention.
+The work is repetitive, text-based and rule-bound, which is where a model with tools is at its best: answer in seconds at any hour, ask the discovery questions, recommend one plan with a price read from the catalogue, handle the usual objections, book the trial or send the payment link, and follow up on schedule. Everything that must be exactly right (prices, discount limits, opt-out, who gets escalated) is enforced in code, not left to the model. The reps keep the conversations that need a person: pushed discounts, medical questions, corporate deals, angry customers. The by-product is the thing the business never had: every lost lead comes with a recorded reason, summarised in a daily report.
 
 ## What it does
 
@@ -70,7 +70,7 @@ Alternatives, trade-offs and the primary-vs-fallback benchmark: [docs/MODELS.md]
 
 ## Evaluation
 
-Simulated customers (10 persona cards covering every demo scenario, one in Hinglish) chat with the real agent. Each chat is scored by hard checks in code (prices, tools, escalation, opt-out, qualification, outage recovery, cost) and by a judge model (objection handling, unsupported claims, customer experience). Failures go to a review queue, are labelled by cause, fixed, and re-run for a before/after comparison.
+Simulated customers (13 persona cards covering every demo scenario, one in Hinglish) chat with the real agent. Each chat is scored by hard checks in code (prices, tools, escalation, opt-out, qualification, outage recovery, cost) and by a judge model (objection handling, unsupported claims, customer experience). Failures go to a review queue, are labelled by cause, fixed, and re-run for a before/after comparison.
 
 Results, method and the judge audit: [docs/EVALUATION.md](docs/EVALUATION.md).
 
@@ -95,6 +95,8 @@ pytest -q
 
 Without API keys everything still runs: the agent answers with its holding reply and escalates, which is the outage path.
 
+With keys, `scripts/finish.sh` runs everything that needs a model in one go (baseline evals, fallback benchmark, comparison, judge review of real chats, unit economics, a daily report) and prints what to paste into the docs.
+
 The tests use in-memory SQLite. To run the same suite on Postgres (what the deploy uses), point it at a scratch database that has the `vector` extension available:
 
 ```bash
@@ -104,6 +106,10 @@ TEST_DATABASE_URL=postgresql://sales:sales@localhost:5432/sales_test pytest -q
 With Docker (Postgres + pgvector, API and dashboard): `docker compose up -d --build`, then http://localhost:8000 and http://localhost:8501. The API seeds an empty database on first start.
 
 ## Deploy
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/shrisu-ray-college/ai-sales-agent)
+
+The button reads `render.yaml` from the default branch and creates both services; it asks for `DATABASE_URL` (the Neon string from step 1), `DEMO_PASSWORD` and the model keys. The steps below are the same thing done by hand.
 
 Two free Render web services (API and dashboard, one Docker image) and a free Neon Postgres. Pick the same region for all three (Singapore); seeding and every chat turn make many small queries, and a cross-region database makes each one slow.
 
@@ -197,3 +203,4 @@ Messages are simulated and shown in the outbox. Set `SMTP_*` and `TEST_INBOX` in
 | [LIMITATIONS.md](docs/LIMITATIONS.md) | Known limitations |
 | [DECISIONS.md](docs/DECISIONS.md) | Decision log |
 | [DEMO.md](docs/DEMO.md) | 15-minute demo script and live change recipes |
+| [reports/sample_report.md](reports/sample_report.md) | A daily report generated from the demo dataset (template narrative; `scripts/finish.sh` regenerates it with the model) |

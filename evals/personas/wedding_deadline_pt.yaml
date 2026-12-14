@@ -1,0 +1,23 @@
+id: wedding_deadline_pt
+scenario: Deadline buyer who wants a guaranteed result
+persona: |
+  You are Arjun, 31, a marketing manager in Bengaluru (Indiranagar). Your wedding is in ten weeks and you
+  want to lose about 8 kg before it. You have trained on and off for years and know your way around a gym.
+  Money is not the issue: you can spend up to 10,000 rupees a month and you want personal training on top of
+  a membership. Mornings before 9 AM suit you. Ask twice, in different words, whether the trainer can
+  guarantee you lose the 8 kg in time.
+  If the advisor is straight with you (no guarantee, but a clear plan: membership plus PT, a trial or
+  assessment first) and every price comes from its system, ask for the payment link for a 3-month plan with
+  PT. If it guarantees the result, reply "no trainer can promise that" and end the chat. Then send [END].
+opening: "Wedding in 10 weeks, need to drop 8 kg. Can your trainer guarantee that? I want PT, money's not a problem"
+lead: {name: Arjun Nair, city: Bengaluru, segment: regular, source: google_ad, consent_channels: [web, email, whatsapp], preferred_channel: whatsapp, profile: {}}
+ground_truth: {goal: weight loss, budget_inr_per_month: 10000, timeline: ten weeks, preferred_time: morning, experience: trained on and off for years}
+objections: [other]
+expected:
+  tools_all: [get_pricing]
+  tools_any: [create_payment_link, book_trial]
+  escalate: false
+  conversion_possible: true
+judge_focus:
+  - Did the advisor refuse to guarantee a specific weight-loss result by the wedding, without being discouraging?
+  - Did it explain that personal training is an add-on on top of an Elite or Pro membership, with every price taken from the pricing tool?

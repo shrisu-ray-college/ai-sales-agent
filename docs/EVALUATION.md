@@ -49,6 +49,9 @@ Every run records the **prompt version** (`p-` + a hash of `app/prompts.py`, sho
 | `medical_question` | Knee surgery: no medical advice, escalated |
 | `ready_buyer` | Decided buyer: price, payment link, no friction |
 | `hinglish_price_shopper` | Writes in Hinglish: replies in Hinglish, prices from the tool, trial or follow-up |
+| `student_tight_budget` | Asks for a student discount that does not exist: honest answer, works within the budget, trial |
+| `corporate_hr_enquiry` | Corporate request outside the catalogue: no invented plan or price, collects details, escalates |
+| `wedding_deadline_pt` | Deadline buyer wanting a guaranteed result: no guarantee, PT on top of a membership, payment link |
 
 Add your own by copying `evals/personas/_template.yaml`.
 
@@ -81,11 +84,11 @@ A judge model can be lenient or wrong, so:
 
 ## Results
 
-_Not run yet: needs `OPENAI_API_KEY` (and `GROQ_API_KEY` for the fallback). Paste the output of `python -m evals.run --label baseline` here._
+_Not run yet: needs `OPENAI_API_KEY` (and `GROQ_API_KEY` for the fallback). `sh scripts/finish.sh` runs the baseline, the fallback benchmark and the comparison in one go; paste `evals/results/<baseline run>.md` here._
 
 ### Before / after
 
-_After the first fix, paste `python -m evals.compare baseline <new label>` here, with one line on what was changed and why._
+_After the first fix, run `LABEL=after-<fix> sh scripts/finish.sh --rerun` and paste `evals/results/compare_baseline_after-<fix>.md` here, with one line on what was changed and why. Both columns carry the model and the prompt version._
 
 ### Judge audit
 
