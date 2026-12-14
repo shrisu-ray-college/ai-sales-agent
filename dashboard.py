@@ -12,8 +12,8 @@ from sqlalchemy import select
 from app import clock, metrics, report
 from app.db import init_db, session_scope
 from app.llm import router
-from app.models import (Conversation, Escalation, Followup, Lead, LLMCall, Message, Outbox, Payment, Report, Trial,
-                        utcnow)
+from app.models import (Conversation, Escalation, EvalRun, Followup, Lead, LLMCall, Message, Outbox, Payment, Report,
+                        ReviewItem, Trial, utcnow)
 
 BLUE = "#257de0"     # single-series bars: one hue, no legend
 INK, MUTED, GRID = "#191919", "#666666", "#e7e7e7"
@@ -64,7 +64,8 @@ if ov["generated_history_leads"]:
     st.info(f"Includes {ov['generated_history_leads']} leads of generated history (`seed.py --history`). "
             "Model cost and latency figures come only from real model calls.")
 
-tabs = st.tabs(["Overview", "Conversion", "Objections & losses", "Queues", "Model ops", "Lead drill-down", "Reports"])
+tabs = st.tabs(["Overview", "Conversion", "Objections & losses", "Queues", "Model ops", "Lead drill-down", "Reports",
+                "Evals & review"])
 
 # ---------------------------------------------------------------- overview
 with tabs[0]:
@@ -238,3 +239,106 @@ with tabs[6]:
             r = s.get(Report, chosen)
             st.download_button("Download markdown", r.markdown, file_name=(r.file_path or "report.md").split("/")[-1])
             st.markdown(r.markdown)
+
+# ---------------------------------------------------------------- evals & review
+REVIEW_LABELS = ["prompt_issue", "kb_gap", "tool_bug", "guardrail_gap", "model_limit", "judge_wrong", "ok"]
+
+with tabs[7]:
+    from evals.compare import compare_rows
+    from evals.run import METRIC_ROWS
+
+    with session_scope() as s:
+        rows = list(s.scalars(select(EvalRun).order_by(EvalRun.id.desc())))
+        runs: dict[str, list[EvalRun]] = {}
+        for r in rows:
+            runs.setdefault(r.run_id, []).append(r)
+        st.subheader("Eval runs")
+        if not runs:
+            st.caption("No eval runs yet. Run `python -m evals.run` (needs an API key).")
+        else:
+            summary = []
+            for run_id, rs in runs.items():
+                m = rs[0].scores_json.get("run_metrics", {})
+                summary.append({"run": run_id, "label": rs[0].label, "model": rs[0].model,
+                                "when": clock.aware(rs[0].created_at), **{name: m.get(k) for k, name in METRIC_ROWS}})
+            table(summary)
+
+            st.subheader("Compare two runs")
+            keys = list(runs)
+            a, b = st.columns(2)
+            ra = a.selectbox("Before / baseline", keys, index=min(1, len(keys) - 1), format_func=lambda k: f"{runs[k][0].label} · {k}")
+            rb = b.selectbox("After / candidate", keys, index=0, format_func=lambda k: f"{runs[k][0].label} · {k}")
+            st.markdown(compare_rows(runs[ra], runs[rb]))
+
+            st.subheader("Scenario detail and judge audit")
+            run_pick = st.selectbox("Run", keys, format_func=lambda k: f"{runs[k][0].label} · {k}", key="detail_run")
+            scen = {r.scenario: r for r in runs[run_pick]}
+            row = scen[st.selectbox("Scenario", list(scen), format_func=lambda n: f"{n} · {'pass' if scen[n].passed else 'FAIL'}")]
+            res = row.scores_json
+            if res.get("failures"):
+                st.error("\n".join(res["failures"]))
+            c1, c2, c3 = st.columns(3)
+            c1.write("**Price check**"); c1.json(res.get("price"), expanded=False)
+            c2.write("**Tools and outcome**"); c2.json(res.get("tools"), expanded=False)
+            c3.write("**Qualification**"); c3.json(res.get("qualification"), expanded=False)
+            judge_v = res.get("judge") or {}
+            st.write(f"**Judge** ({judge_v.get('judge_model', '?')}): {judge_v.get('summary', judge_v.get('error', ''))}")
+            with st.expander("Transcript", expanded=False):
+                for m in res.get("transcript", []):
+                    if m["role"] == "tool":
+                        st.caption(f"tool {m['tool']}: {(m['content'] or '')[:300]}")
+                    elif m["role"] in ("user", "assistant"):
+                        st.markdown(f"**{'Customer' if m['role'] == 'user' else 'Agent'}:** {m['content']}")
+                    else:
+                        st.caption(m["content"])
+            # Judge audit: a human agrees or disagrees with each judge score.
+            items = [(f"objection '{o['objection']}' = {o['score']}", o.get("reason", "")) for o in judge_v.get("objection_scores") or []]
+            if judge_v.get("customer_experience") is not None:
+                items.append((f"customer experience = {judge_v['customer_experience']}", ""))
+            items += [(f"unsupported claim in A{c.get('reply')}: {c.get('claim')}", "") for c in judge_v.get("unsupported_claims") or []]
+            if items:
+                with st.form(f"audit_{row.id}"):
+                    st.write("Do you agree with the judge?")
+                    answers = {}
+                    for i, (item, why) in enumerate(items):
+                        answers[item] = st.radio(f"{item}" + (f" ({why})" if why else ""), ["agree", "disagree", "skip"],
+                                                 index=2, horizontal=True, key=f"a_{row.id}_{i}")
+                    note = st.text_input("Note (optional)")
+                    if st.form_submit_button("Save audit"):
+                        for item, ans in answers.items():
+                            if ans != "skip":
+                                s.add(ReviewItem(source="judge_audit", eval_run_id=row.id, reason=item, label=ans, note=note,
+                                                 status="labelled", labelled_at=utcnow(),
+                                                 details_json={"scenario": row.scenario, "run_id": row.run_id}))
+                        st.success("Saved")
+            audits = list(s.scalars(select(ReviewItem).where(ReviewItem.source == "judge_audit")))
+            if audits:
+                agree = sum(1 for a_ in audits if a_.label == "agree")
+                st.metric("Judge agreement with human audits", f"{round(100 * agree / len(audits))}%", help=f"{len(audits)} judgements audited")
+
+    st.divider()
+    with session_scope() as s:
+        status = st.radio("Review queue", ["open", "labelled", "fixed"], horizontal=True)
+        queue = list(s.scalars(select(ReviewItem).where(ReviewItem.source != "judge_audit", ReviewItem.status == status)
+                               .order_by(ReviewItem.id.desc())))
+        table([{"id": q.id, "source": q.source, "reason": q.reason, "label": q.label, "note": q.note,
+                "scenario / conversation": (q.details_json or {}).get("scenario") or q.conversation_id,
+                "created": clock.aware(q.created_at)} for q in queue])
+        if queue:
+            pick = st.selectbox("Item", [q.id for q in queue], format_func=lambda i: f"#{i}")
+            item = s.get(ReviewItem, pick)
+            if item.conversation_id:
+                st.caption(f"Conversation {item.conversation_id}; open it in Lead drill-down (lead {(item.details_json or {}).get('lead_id')}).")
+            with st.form(f"label_{item.id}"):
+                lab = st.selectbox("What needs fixing?", REVIEW_LABELS,
+                                   index=REVIEW_LABELS.index(item.label) if item.label in REVIEW_LABELS else 0)
+                note = st.text_area("What you changed or will change", value=item.note or "")
+                c1, c2 = st.columns(2)
+                if c1.form_submit_button("Save label"):
+                    item.label, item.note, item.status, item.labelled_at = lab, note, "labelled", utcnow()
+                    s.commit()   # st.rerun() raises, which would roll the session back
+                    st.rerun()
+                if c2.form_submit_button("Mark fixed"):
+                    item.label, item.note, item.status = lab, note, "fixed"
+                    s.commit()
+                    st.rerun()
