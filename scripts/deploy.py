@@ -35,7 +35,7 @@ IN_ACTIONS = bool(os.environ.get("GITHUB_ACTIONS"))
 def redact(text):
     """Never let a connection string or key through to logs or annotations."""
     text = re.sub(r"postgres(ql)?://[^\s'\"]+", "postgresql://<redacted>", str(text))
-    return re.sub(r"(sk-|gsk_|rnd_)[A-Za-z0-9_-]{6,}", r"\1<redacted>", text)
+    return re.sub(r"(sk-|gsk_|rnd_|napi_)[A-Za-z0-9_-]{6,}", r"\1<redacted>", text)
 
 
 def annotate(kind, message, title=None):

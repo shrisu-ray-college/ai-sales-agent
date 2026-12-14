@@ -144,6 +144,7 @@ def test_falls_back_to_env_field_and_accepts_external_database(fake):
 def test_redaction_hides_connection_strings_and_keys():
     sys.path.insert(0, str(ROOT))
     from scripts import deploy
-    msg = deploy.redact("POST x -> 400: url postgresql://u:secret@ep.neon.tech/db?sslmode=require key sk-abcdef123456 and gsk_zzzzzzzz9")
-    assert "secret" not in msg and "abcdef" not in msg and "zzzz" not in msg and "<redacted>" in msg
+    msg = deploy.redact("POST x -> 400: url postgresql://u:secret@ep.neon.tech/db?sslmode=require key sk-abcdef123456 and gsk_zzzzzzzz9 rnd_qqqqqqqqq napi_wwwwwwwwww")
+    assert "secret" not in msg and "abcdef" not in msg and "zzzz" not in msg and "qqqq" not in msg and "wwww" not in msg
+    assert "<redacted>" in msg
 
