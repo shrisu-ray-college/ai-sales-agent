@@ -111,6 +111,8 @@ With Docker (Postgres + pgvector, API and dashboard): `docker compose up -d --bu
 
 The button reads `render.yaml` from the default branch and creates both services; it asks for `DATABASE_URL` (the Neon string from step 1), `DEMO_PASSWORD` and the model keys. The steps below are the same thing done by hand.
 
+**Hands-off alternative:** add `RENDER_API_KEY`, `NEON_API_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY` and `DEMO_PASSWORD` as repository secrets (Settings → Secrets and variables → Actions) and run the **Deploy** workflow (Actions tab, or `gh workflow run deploy.yml`). It creates the Neon project in Singapore, both Render services with their environment, waits for the first deploy and prints the URLs; re-running updates env vars and the branch. The same script runs from a laptop: `python scripts/deploy.py` with those variables set.
+
 Two free Render web services (API and dashboard, one Docker image) and a free Neon Postgres. Pick the same region for all three (Singapore); seeding and every chat turn make many small queries, and a cross-region database makes each one slow.
 
 **1. Database (Neon).** Sign in at neon.tech → New project → region Singapore. Copy the connection string (`postgresql://...neon.tech/neondb?sslmode=require...`). Either the direct or the pooled (`-pooler`) string works. Nothing else to set up: the API creates the `vector` extension and the tables on first start.
