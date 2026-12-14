@@ -1,4 +1,5 @@
-"""FastAPI app: chat API, lead lookup, trace, simulated payments, admin toggles."""
+"""FastAPI app: chat API, lead lookup, trace, simulated payments, follow-ups, admin toggles."""
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -7,14 +8,23 @@ from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
-from app import agent, settings
+from app import agent, analyzer, clock, followups, settings
 from app.catalog import sync_products
 from app.db import init_db, session_scope
 from app.leads import cancel_pending_followups
-from app.llm import FAILURE_INJECTION
-from app.models import Conversation, Escalation, Lead, LLMCall, Message, Payment, Product, Trial, utcnow
+from app.llm import FAILURE_INJECTION, router
+from app.models import Conversation, Escalation, Followup, Lead, LLMCall, Message, Outbox, Payment, Product, Trial, utcnow
 
 STATIC = Path(__file__).parent / "static"
+log = logging.getLogger("sales_agent")
+
+
+def followup_job() -> list[str]:
+    with session_scope() as s:
+        out = followups.run_due(s, router)
+    for line in out:
+        log.info(line)
+    return out
 
 
 @asynccontextmanager
@@ -22,7 +32,18 @@ async def lifespan(_app: FastAPI):
     init_db()
     with session_scope() as s:
         sync_products(s)
+        clock.load(s)
+    scheduler = None
+    if settings.SCHEDULER_ENABLED:
+        from apscheduler.schedulers.background import BackgroundScheduler
+
+        scheduler = BackgroundScheduler(timezone="UTC")
+        minutes = settings.config()["followups"]["worker_interval_minutes"]
+        scheduler.add_job(followup_job, "interval", minutes=minutes, id="followups", max_instances=1, coalesce=True)
+        scheduler.start()
     yield
+    if scheduler:
+        scheduler.shutdown(wait=False)
 
 
 app = FastAPI(title="Sales Agent", lifespan=lifespan)
@@ -46,8 +67,12 @@ def chat(body: ChatIn):
 
 @app.post("/chat/{lead_id}/end")
 def end_chat(lead_id: int):
+    """End the open conversation and analyse it straight away (summary, disposition, first follow-up)."""
     with session_scope() as s:
-        return {"ended_conversation_id": agent.end_conversation(s, lead_id)}
+        conv_id = agent.end_conversation(s, lead_id)
+        if conv_id is None:
+            return {"ended_conversation_id": None}
+        return {"ended_conversation_id": conv_id, **analyzer.analyze(s, router, conv_id)}
 
 
 # ---------------------------------------------------------------- leads
@@ -96,12 +121,23 @@ def get_lead(lead_id: int):
             raise HTTPException(404, "lead not found")
         convs = s.scalars(select(Conversation).where(Conversation.lead_id == lead_id).order_by(Conversation.started_at))
         out = _lead_dict(lead)
+        out["followups"] = [
+            {"id": f.id, "attempt": f.attempt_no, "status": f.status, "channel": f.channel, "reason": f.reason,
+             "due_at": f.due_at.isoformat(), "sent_at": f.sent_at.isoformat() if f.sent_at else None,
+             "stopped": (f.context_json or {}).get("stopped")}
+            for f in s.scalars(select(Followup).where(Followup.lead_id == lead_id).order_by(Followup.id))
+        ]
+        out["outbox"] = [
+            {"at": o.created_at.isoformat(), "channel": o.channel, "to": o.to_address, "subject": o.subject,
+             "body": o.body, "status": o.status}
+            for o in s.scalars(select(Outbox).where(Outbox.lead_id == lead_id).order_by(Outbox.id))
+        ]
         out["conversations"] = []
         for c in convs:
             msgs = s.scalars(select(Message).where(Message.conversation_id == c.id).order_by(Message.id))
             out["conversations"].append({
                 "id": c.id, "started_at": c.started_at.isoformat(), "ended": c.ended_at is not None,
-                "summary": c.summary,
+                "summary": c.summary, "disposition": c.disposition, "objections": c.objections,
                 "messages": [{"role": m.role, "content": m.content, "tool_name": m.tool_name} for m in msgs],
             })
         return out
@@ -178,6 +214,46 @@ def get_failure():
     return FAILURE_INJECTION
 
 
+class FastForwardIn(BaseModel):
+    hours: float = Field(gt=0, le=24 * 30)
+
+
+@app.post("/admin/fast-forward")
+def fast_forward(body: FastForwardIn):
+    """Move the app clock forward and run the follow-up worker, as if that much time had passed."""
+    with session_scope() as s:
+        offset = clock.advance(s, body.hours)
+    return {"clock_offset_hours": offset, "now": utcnow().isoformat(), "log": followup_job()}
+
+
+@app.post("/admin/run-followups")
+def run_followups():
+    return {"now": utcnow().isoformat(), "log": followup_job()}
+
+
+@app.get("/admin/clock")
+def get_clock():
+    return {"clock_offset_hours": clock.offset_hours(), "now": utcnow().isoformat()}
+
+
+@app.post("/admin/reset")
+def reset_demo():
+    """Fresh demo database: drop everything and reseed."""
+    import seed
+
+    seed.main()
+    FAILURE_INJECTION["primary_down"] = False
+    return {"ok": True, "clock_offset_hours": clock.offset_hours()}
+
+
+@app.get("/outbox")
+def outbox(limit: int = 50):
+    with session_scope() as s:
+        rows = s.scalars(select(Outbox).order_by(Outbox.id.desc()).limit(limit))
+        return [{"id": o.id, "lead_id": o.lead_id, "at": o.created_at.isoformat(), "channel": o.channel,
+                 "to": o.to_address, "subject": o.subject, "body": o.body, "status": o.status} for o in rows]
+
+
 @app.post("/admin/reload")
 def reload_config():
     """Re-read config.yaml and products.yaml, resync product prices."""
@@ -192,7 +268,8 @@ def health():
     with session_scope() as s:
         count = lambda m: s.scalar(select(func.count()).select_from(m))  # noqa: E731
         return {"ok": True, "products": count(Product), "leads": count(Lead), "trials": count(Trial),
-                "payments": count(Payment), "open_escalations": s.scalar(
+                "payments": count(Payment), "pending_followups": followups.pending_count(s),
+                "clock_offset_hours": clock.offset_hours(), "open_escalations": s.scalar(
                     select(func.count()).select_from(Escalation).where(Escalation.status == "open")),
                 "keys": {"openai": bool(settings.OPENAI_API_KEY), "groq": bool(settings.GROQ_API_KEY)}}
 
