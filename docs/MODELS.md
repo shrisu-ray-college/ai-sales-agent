@@ -23,6 +23,6 @@ python -m evals.run --model fallback --label fallback
 python -m evals.compare primary fallback
 ```
 
-_Not run yet: needs both API keys. Paste the compare table here._
+_Not run yet: needs both API keys. `sh scripts/finish.sh` produces it as `evals/results/compare_baseline_fallback.md`; paste the table here._
 
 What to look for: price accuracy should be 100% for both (the guardrail enforces it), so differences show up in task completion (tool calling), objection handling, customer experience, latency and cost. If the fallback is much worse at tool calling, that argues for a same-quality fallback on a third provider rather than a cheaper one.

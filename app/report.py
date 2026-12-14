@@ -55,7 +55,7 @@ def _ist(dt: datetime) -> str:
 
 
 def collect(s: Session, start: datetime, end: datetime) -> dict:
-    ops = metrics.llm_ops(s, since=start)
+    ops = metrics.llm_ops(s, since=start, until=end)      # bounded both ways so a report for a past day stays honest
     escalations = metrics.escalation_queue(s)
     return {
         "period": metrics.period_summary(s, start, end),
@@ -63,9 +63,9 @@ def collect(s: Session, start: datetime, end: datetime) -> dict:
         "funnel": metrics.funnel(s),
         "by_segment": metrics.conversion_by(s, "segment"),
         "by_source": metrics.conversion_by(s, "source"),
-        "objections_24h": metrics.objections(s, since=start),
+        "objections_24h": metrics.objections(s, since=start, until=end),
         "objections_all_time": metrics.objections(s),
-        "dispositions_24h": metrics.dispositions(s, since=start),
+        "dispositions_24h": metrics.dispositions(s, since=start, until=end),
         "lost_reasons": metrics.lost_reasons(s),
         "product_demand": metrics.product_demand(s),
         "followups_pending": len(metrics.followup_queue(s)),

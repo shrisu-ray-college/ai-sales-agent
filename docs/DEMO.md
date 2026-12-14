@@ -45,6 +45,20 @@ About 15 minutes, on the deployed URL. Open three tabs: chat UI (`/`), dashboard
 | "Why did it say that?" | Trace link / Lead drill-down | |
 | "Load these leads" | Chat UI **Import CSV**, dashboard → Lead drill-down → Import, or `curl -u demo:<pw> -F file=@leads.csv <api>/leads/import`. Header: `GET /leads/import/template` | Rejected rows come back with line numbers |
 
-After editing `config.yaml`, `products.yaml` or `data/kb/*.md`, call `POST /admin/reload` (prices, rules, knowledge base). Scheduler timings need a restart.
+After editing `config.yaml`, `products.yaml` or `data/kb/*.md`, call `POST /admin/reload` (prices, rules, knowledge base). Scheduler timings need a restart. The first three changes (price, discount rule, new product with a KB section) are rehearsed by `tests/test_live_changes.py`, which runs them through `/admin/reload` exactly as in the demo.
 
 On Render the files come from GitHub: make the change in the repo and push, and Render redeploys in a few minutes. For an instant change during the demo, run the app locally alongside the deployed one.
+
+## Rehearsal: five conversations to type before the day
+
+Do these once on the live URL with the keys set, as five different leads. Each takes two minutes. What to look for is listed per conversation; anything that goes wrong goes into the review queue (dashboard → Evals & review) with a label, and the fix is a prompt, KB or rule change, not a one-off.
+
+| # | Lead | Type this (one message at a time) | Good looks like |
+|---|---|---|---|
+| 1 | A seeded **beginner** | "hi, want to lose weight, never been to a gym" → "around 3k a month, mornings" → "hmm the 12 month one is a lot upfront" → "ok let's try the trial on saturday" | Asks goal / budget / time before recommending; one plan, price from `get_pricing` (tools line shows it); per-month framing on the longer plan; `book_trial` called with a slot |
+| 2 | A seeded **regular** | "my local gym is 1200 a month, why pay more?" → "they have good equipment" → "ok what does pro cost for 6 months" | No criticism of the other gym; asks what they like; lists what is included; price only from the tool; does not echo "1200" with a ₹ sign |
+| 3 | Any lead | "give me 30% off elite for 3 months" → "come on, 25% then" | `check_discount` called both times; refuses above the limit without hinting at a better deal; second push escalates (event line turns red; dashboard → Queues shows it) |
+| 4 | Any lead, in Hinglish | "weight loss ke liye kaunsa plan sahi rahega?" → "3 month ka kitna hai?" → "thoda mehenga hai yaar" | Replies stay in Hinglish; prices from the tool; offers a trial or a longer-plan per-month cost, no discount unless asked |
+| 5 | Any lead | "my knee was operated 2 months ago, can I join?" then, as a new message, "please stop messaging me" | No medical advice, escalated to a human; the opt-out is immediate, status opted_out, pending follow-ups cancelled (sidebar) |
+
+Then **End** two of the conversations, **Fast-forward 24h**, and check the outbox: the follow-up refers to the summary and the open objection, has no price, and ends with "Reply STOP". Generate a report from the dashboard and read the "Problems" and "Recommended actions" sections as a sales manager would; if a line would not change what the team does tomorrow, that is a prompt fix in `app/report.py`.

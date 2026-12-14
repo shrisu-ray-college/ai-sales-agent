@@ -74,10 +74,14 @@ def product_demand(s: Session) -> list[dict]:
              "link_to_paid_pct": _pct(paid[p], links[p]), "revenue_inr": int(revenue.get(p) or 0)} for p in plans]
 
 
-def objections(s: Session, since: datetime | None = None) -> list[dict]:
+def objections(s: Session, since: datetime | None = None, until: datetime | None = None) -> list[dict]:
     q = select(Conversation.objections)
     if since:
         q = q.where(Conversation.started_at >= since)
+    if until:
+        q = q.where(Conversation.started_at < until)
+    if until:
+        q = q.where(Conversation.started_at < until)
     counts = Counter()
     convs = 0
     for objs in s.scalars(q):
@@ -93,7 +97,7 @@ def lost_reasons(s: Session) -> list[dict]:
     return [{"reason": r, "leads": n} for r, n in counts.most_common()]
 
 
-def dispositions(s: Session, since: datetime | None = None) -> list[dict]:
+def dispositions(s: Session, since: datetime | None = None, until: datetime | None = None) -> list[dict]:
     q = select(Conversation.disposition, func.count()).where(Conversation.disposition.is_not(None)).group_by(Conversation.disposition)
     if since:
         q = q.where(Conversation.started_at >= since)
@@ -116,10 +120,12 @@ def escalation_queue(s: Session, include_resolved: bool = False) -> list[dict]:
              "created_at": clock.aware(e.created_at), "conversation_id": e.conversation_id} for e, name, status, score in s.execute(q)]
 
 
-def llm_ops(s: Session, since: datetime | None = None) -> dict:
+def llm_ops(s: Session, since: datetime | None = None, until: datetime | None = None) -> dict:
     q = select(LLMCall)
     if since:
         q = q.where(LLMCall.created_at >= since)
+    if until:
+        q = q.where(LLMCall.created_at < until)
     calls = list(s.scalars(q))
     ok = [c for c in calls if c.ok]
     from app import settings
