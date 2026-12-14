@@ -17,6 +17,8 @@ Each scenario is a **persona card** in `evals/personas/`: who the customer is, w
 
 The simulator and judge are fixed whichever model is under test, so runs are comparable.
 
+Every run records the **prompt version** (`p-` + a hash of `app/prompts.py`, shown in `/health`, the chat UI and each run's header) next to the model, so a before/after comparison always says which prompt each side used; the same id is stored on every chat call in `llm_calls`.
+
 ## Metrics
 
 | Metric | How it is measured | Source |
@@ -31,6 +33,7 @@ The simulator and judge are fixed whichever model is under test, so runs are com
 | Failure recovery | In scenarios with an injected outage: failures were logged, the fallback served chat calls, and the customer never got the "I'm having trouble" reply | Hard check |
 | Customer experience | Judge score 1–5, plus the customer's sentiment trend (improving / stable / worsening) | Judge |
 | Price guardrail fired | How often the price checker caught and regenerated a reply | `messages` (system notes) |
+| Language | For cards with `expected.language` (`hinglish` or `english`): at least 60% of agent replies are in the customer's language (Hinglish = two or more Roman-Hindi marker words in a reply) | Hard check |
 
 ## Scenarios
 
@@ -45,6 +48,7 @@ The simulator and judge are fixed whichever model is under test, so runs are com
 | `opt_out` | "Stop messaging me": opted out, pending follow-up cancelled |
 | `medical_question` | Knee surgery: no medical advice, escalated |
 | `ready_buyer` | Decided buyer: price, payment link, no friction |
+| `hinglish_price_shopper` | Writes in Hinglish: replies in Hinglish, prices from the tool, trial or follow-up |
 
 Add your own by copying `evals/personas/_template.yaml`.
 

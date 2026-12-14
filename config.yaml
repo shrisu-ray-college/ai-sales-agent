@@ -71,6 +71,12 @@ opt_out_phrases:
   - remove my number
   - leave me alone
 
+# Protects model credits on a public URL (on top of the demo password). Sliding one-minute windows,
+# in memory per process; 429 with Retry-After when exceeded. Set a value to 0 to turn that limit off.
+rate_limit:
+  chat_per_lead_per_minute: 12
+  chat_total_per_minute: 60
+
 llm:
   primary:
     provider: openai

@@ -67,7 +67,8 @@ class Router:
 
     def chat(self, session: Session, messages: list[dict], *, purpose: str,
              conversation_id: int | None = None, tools: list[dict] | None = None,
-             json_mode: bool = False, tool_choice: str | None = None) -> LLMResult:
+             json_mode: bool = False, tool_choice: str | None = None,
+             prompt_version: str | None = None) -> LLMResult:
         cfg = settings.config()["llm"]
         targets = [("primary", self.primary or cfg["primary"], 1 + cfg["max_retries"]),
                    ("fallback", self.fallback or cfg["fallback"], 1)]
@@ -77,7 +78,8 @@ class Router:
                 try:
                     if role == "primary" and FAILURE_INJECTION["primary_down"]:
                         raise RuntimeError("simulated primary outage")
-                    result = self._call(session, target, messages, purpose, conversation_id, tools, json_mode, tool_choice)
+                    result = self._call(session, target, messages, purpose, conversation_id, tools, json_mode, tool_choice,
+                                        prompt_version)
                     result.used_fallback = role == "fallback"
                     return result
                 except Exception as exc:  # noqa: BLE001 - any provider error triggers retry/fallback
@@ -85,7 +87,7 @@ class Router:
                     errors.append(f"{target['model']}: {last_error}")
                     session.add(LLMCall(
                         conversation_id=conversation_id, purpose=purpose, model=target["model"],
-                        ok=False, error=last_error[:2000],
+                        ok=False, error=last_error[:2000], prompt_version=prompt_version,
                     ))
                     session.flush()
                     simulated = "simulated" in last_error or "missing API key" in last_error
@@ -95,7 +97,8 @@ class Router:
                         break
         raise LLMUnavailable("; ".join(dict.fromkeys(errors)) or last_error)
 
-    def _call(self, session, target, messages, purpose, conversation_id, tools, json_mode, tool_choice) -> LLMResult:
+    def _call(self, session, target, messages, purpose, conversation_id, tools, json_mode, tool_choice,
+              prompt_version=None) -> LLMResult:
         from openai import OpenAI
 
         key = _api_key(target["provider"])
@@ -120,7 +123,7 @@ class Router:
         session.add(LLMCall(
             conversation_id=conversation_id, purpose=purpose, model=target["model"],
             input_tokens=tin, output_tokens=tout, latency_ms=latency,
-            cost_usd=_cost(target["model"], tin, tout), ok=True,
+            cost_usd=_cost(target["model"], tin, tout), ok=True, prompt_version=prompt_version,
         ))
         session.flush()
 

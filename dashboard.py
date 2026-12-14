@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 import secrets
 
-from app import clock, metrics, report, settings
+from app import clock, importer, metrics, report, settings
 from app.db import init_db, session_scope
 from app.llm import router
 from app.models import (Conversation, Escalation, EvalRun, Followup, Lead, LLMCall, Message, Outbox, Payment, Report,
@@ -188,6 +188,22 @@ with tabs[4]:
 
 # ---------------------------------------------------------------- lead drill-down
 with tabs[5]:
+    with st.expander("Import leads from CSV"):
+        st.caption("Columns: name, email, phone, city, source, segment, consent_email / consent_whatsapp / consent_sms, "
+                   "preferred_channel, goal, budget_inr_per_month, preferred_time. Rows are validated and de-duplicated by email or phone.")
+        st.download_button("Download template", importer.template_csv(), file_name="leads_template.csv", mime="text/csv")
+        upload = st.file_uploader("CSV file", type=["csv"], key="lead_csv")
+        if upload is not None and st.button("Import", type="primary"):
+            try:
+                with session_scope() as s:
+                    res = importer.import_csv(s, upload.getvalue().decode("utf-8-sig", errors="replace")).as_dict()
+                st.success(f"Imported {res['imported']} of {res['total_rows']} rows"
+                           + (f" · {len(res['duplicates'])} duplicate(s) skipped" if res["duplicates"] else "")
+                           + (f" · {len(res['rejected'])} rejected" if res["rejected"] else ""))
+                table([{"row": r["row"], "problem": r["error"]} for r in res["rejected"]]
+                      + [{"row": d["row"], "problem": f"duplicate of lead #{d['matches_lead_id']} ({d['name']})"} for d in res["duplicates"]])
+            except ValueError as exc:
+                st.error(str(exc))
     with session_scope() as s:
         leads = list(s.execute(select(Lead.id, Lead.name, Lead.status, Lead.segment).order_by(Lead.id)))
     labels = {f"#{i} {n} · {seg} · {st_}": i for i, n, st_, seg in leads}
@@ -223,7 +239,7 @@ with tabs[5]:
                             st.caption(f"tool **{m.tool_name}** {m.tool_args} → {(m.content or '')[:300]}")
                         else:
                             st.markdown(f"**{'Lead' if m.role == 'user' else 'Agent'}:** {m.content}")
-                    calls = [{"purpose": c.purpose, "model": c.model, "ok": c.ok, "tokens in": c.input_tokens,
+                    calls = [{"purpose": c.purpose, "model": c.model, "prompt": c.prompt_version, "ok": c.ok, "tokens in": c.input_tokens,
                               "tokens out": c.output_tokens, "ms": c.latency_ms, "error": c.error}
                              for c in s.scalars(select(LLMCall).where(LLMCall.conversation_id == conv.id).order_by(LLMCall.id))]
                     if calls:
@@ -274,7 +290,7 @@ with tabs[7]:
             summary = []
             for run_id, rs in runs.items():
                 m = rs[0].scores_json.get("run_metrics", {})
-                summary.append({"run": run_id, "label": rs[0].label, "model": rs[0].model,
+                summary.append({"run": run_id, "label": rs[0].label, "model": rs[0].model, "prompt": rs[0].prompt_version,
                                 "when": clock.aware(rs[0].created_at), **{name: m.get(k) for k, name in METRIC_ROWS}})
             table(summary)
 

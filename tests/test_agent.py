@@ -7,16 +7,14 @@ from sqlalchemy.orm import Session
 
 from app import agent, guardrails, llm, tools
 from app.catalog import sync_products
-from app.db import init_db, make_engine
 from app.leads import advance_status
 from app.models import Escalation, Followup, Lead, LLMCall, Message, Payment
-from tests.conftest import FakeRouter, call, say
+from tests.conftest import FakeRouter, call, fresh_engine, say
 
 
 @pytest.fixture
 def s():
-    eng = make_engine("sqlite://")
-    init_db(eng)
+    eng = fresh_engine()
     with Session(eng) as session:
         sync_products(session)
         session.add(Lead(name="Test Lead", city="Pune", segment="beginner", status="new",
@@ -175,3 +173,33 @@ def test_guardrail_helpers():
     assert guardrails.unverified_amounts("₹2,000 per month", {2083.0}) == [2000]
     scrubbed = guardrails.scrub_pii("card 4111 1111 1111 1111, aadhaar 1234 5678 9012, pan ABCDE1234F")
     assert "4111" not in scrubbed and "5678" not in scrubbed and "ABCDE1234F" not in scrubbed
+
+
+def test_tool_failure_is_returned_to_model_not_raised(s, monkeypatch):
+    """A tool that blows up (provider error, bad data) becomes an error result the model can recover from."""
+    def boom(ctx, query):
+        raise RuntimeError("embeddings provider down")
+
+    monkeypatch.setitem(tools.TOOLS, "search_kb", boom)
+    r = FakeRouter([call("search_kb", query="pause"), say("Let me check that and get back to you.")])
+    out = agent.handle_message(s, lead_id(s), "can I pause?", router=r)
+    assert out["reply"] == "Let me check that and get back to you."
+    assert any("search_kb failed" in e for e in out["events"])
+    tool_msg = s.scalar(select(Message.content).where(Message.tool_name == "search_kb"))
+    assert "error" in json.loads(tool_msg)
+
+
+def test_prompt_version_is_stored_on_chat_calls(s, monkeypatch):
+    from app.prompts import PROMPT_VERSION
+    monkeypatch.setattr(llm.settings, "OPENAI_API_KEY", "")     # no network: "missing API key" fails fast
+    monkeypatch.setattr(llm.settings, "GROQ_API_KEY", "")
+    assert PROMPT_VERSION.startswith("p-") and len(PROMPT_VERSION) == 10
+    r = FakeRouter([say("Hello! What is your fitness goal?")])
+    out = agent.handle_message(s, lead_id(s), "hi", router=r)
+    assert out["prompt_version"] == PROMPT_VERSION
+    # the real router writes it on every llm_calls row, failed attempts included
+    with pytest.raises(llm.LLMUnavailable):
+        llm.Router(primary={"provider": "openai", "model": "m1"}, fallback={"provider": "groq", "model": "m2"}).chat(
+            s, [{"role": "user", "content": "x"}], purpose="chat", prompt_version=PROMPT_VERSION)
+    rows = list(s.scalars(select(LLMCall).where(LLMCall.purpose == "chat")))
+    assert rows and all(c.prompt_version == PROMPT_VERSION for c in rows)

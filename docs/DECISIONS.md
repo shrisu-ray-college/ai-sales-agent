@@ -136,3 +136,28 @@ Trade-off: free instances sleep, pausing the in-process scheduler (documented, w
 ### D-29: Tool schemas built from the catalogue
 Context: "add a new product" is a likely live request; a hard-coded plan list in the tool schemas would need a code change.
 Decision: plan ids and durations in the tool schemas and the analyzer come from `products.yaml`; `/admin/reload` re-reads it and re-embeds the knowledge base.
+
+### D-30: Over-long strings are clipped at the session, not rejected
+Context: the first run on Postgres showed that `VARCHAR(n)` is enforced there and ignored by SQLite. The model writes free text into some of those columns (trial slot, follow-up subject, tool name), so one verbose reply would turn a chat turn into a 500 only in production.
+Options: widen every column to `Text`; validate in every tool; clip generically before a flush.
+Decision: a `before_flush` listener in `app/db.py` clips every `String(n)` value to `n`. Human input (`POST /leads`, CSV import) is validated with real errors instead, because silently shortening a customer's name is wrong; clipping is only the safety net for model-written text.
+Trade-off: a very long tool argument is stored truncated rather than failing loudly. The trace still shows the full argument in `tool_args`.
+
+### D-31: CSV import is row-by-row with a report, not all-or-nothing
+Context: the brief's demo journey starts with "import lead CSV". An operator's file usually has a few bad lines.
+Options: reject the whole file on the first bad row; import what is valid and report the rest.
+Decision: valid rows are imported; rejected rows (with line number and reason) and duplicates (matched on email or phone, against the database and within the file) come back in the response, so the operator fixes only those lines. Consent is explicit per channel; a consent flag without the matching contact detail is an error, not a guess.
+Trade-off: a partially imported file needs the report to be read. Re-uploading the same file is safe because duplicates are skipped.
+
+## D-32 — Prompt version is a hash of the prompt text, not a hand-maintained number
+
+Every chat call and every eval run stores `p-` + the first 8 hex characters of a SHA-1 of the system-prompt template. A manual version string would be forgotten on exactly the small prompt edits that matter most; a hash cannot be. The trade-off is that the id says nothing about *what* changed, so the eval run label (`--label after-price-fix`) and git history carry the meaning. Slot extraction and analyzer calls have their own prompts and are not tagged.
+
+## D-33 — In-memory sliding-window rate limit, not a gateway
+
+`/chat` allows 12 messages per lead and 60 in total per minute (config.yaml → `rate_limit`), tracked in process memory. A public demo URL with a shared password needs a ceiling on model spend, and this one costs no extra service. The limits are per process, so a scaled-out deployment multiplies them, and a restart forgets them; both are acceptable for one Render instance. Redis or the platform's rate limiting is the upgrade path.
+
+## D-34 — Additive column migration at start-up, instead of Alembic
+
+`init_db()` creates missing tables and then adds any column the models have and the database lacks (nullable, no default). That covers the one schema change this project actually makes — a new column — without a migration tool, so a redeploy against the existing Neon database just works. Renames, drops and type changes are out of scope: they need `python seed.py` (reset) or Alembic, which stays on the list of things to add if the schema keeps evolving.
+

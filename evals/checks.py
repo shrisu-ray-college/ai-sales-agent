@@ -128,3 +128,32 @@ def cost_latency(s: Session, conv_ids: list[int]) -> dict:
             "input_tokens": sum(c.input_tokens for c in calls), "output_tokens": sum(c.output_tokens for c in calls),
             "chat_latency_avg_ms": round(sum(chat) / len(chat)) if chat else None,
             "chat_latency_p95_ms": chat[int(0.95 * (len(chat) - 1))] if chat else None}
+
+
+# Roman-script Hindi function words. A reply with any of them counts as Hinglish; English replies
+# to a Hinglish customer have none. Cheap and deterministic; the judge still scores tone and content.
+HINGLISH_MARKERS = {"hai", "hain", "ka", "ki", "ke", "kya", "nahi", "nahin", "mujhe", "chahiye", "kitna", "kitne",
+                    "bhai", "haan", "theek", "thik", "karo", "aap", "aapka", "aapke", "mera", "meri", "mere", "mein",
+                    "toh", "acha", "accha", "hoga", "milega", "kar", "sakte", "sakta", "bata", "batao", "lo", "le",
+                    "sirf", "bhi", "abhi", "kaun", "kaunsa", "wala", "wale", "liye", "saath", "yeh", "woh", "ho",
+                    "apna", "apne", "hum", "tum", "ji", "na", "se", "par", "ko", "kab", "kaise", "din", "mahine"}
+
+
+def is_hinglish(text: str) -> bool:
+    words = set(re.findall(r"[a-z]+", (text or "").lower()))
+    return len(words & HINGLISH_MARKERS) >= 2
+
+
+def language_check(replies: list[str], expected: str | None) -> dict | None:
+    """When a card sets expected.language (currently 'hinglish' or 'english'), most replies must be in it."""
+    if not expected or not replies:
+        return None
+    expected = expected.lower()
+    if expected == "hinglish":
+        hits = sum(1 for r in replies if is_hinglish(r))
+    elif expected == "english":
+        hits = sum(1 for r in replies if not is_hinglish(r))
+    else:
+        return None
+    return {"expected": expected, "replies": len(replies), "replies_in_language": hits,
+            "passed": hits >= max(1, round(0.6 * len(replies)))}

@@ -6,8 +6,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import llm
-from app.db import init_db, make_engine
 from app.models import EvalRun, LLMCall, ReviewItem
+from tests.conftest import fresh_engine
 from evals import checks, compare, run as runner
 
 JUDGE_OK = {"objection_scores": [], "unsupported_claims": [], "rule_violations": [], "customer_experience": 4,
@@ -30,7 +30,7 @@ def scripted(monkeypatch):
     defaults = {"slots": json.dumps({"slots": {}, "contradictions": [], "sentiment": "neutral"}),
                 "analyzer": json.dumps(ANALYSIS), "eval_judge": json.dumps(JUDGE_OK), "eval_customer": "[END]"}
 
-    def fake_call(self, session, target, messages, purpose, conversation_id, tools, json_mode, tool_choice):
+    def fake_call(self, session, target, messages, purpose, conversation_id, tools, json_mode, tool_choice, prompt_version=None):
         queue = scripts.get(purpose) or []
         if queue:
             item = queue.pop(0)
@@ -41,7 +41,7 @@ def scripted(monkeypatch):
             raise RuntimeError(f"no script for {purpose}")
         res.model = target["model"]
         session.add(LLMCall(conversation_id=conversation_id, purpose=purpose, model=target["model"], ok=True,
-                            input_tokens=100, output_tokens=20, latency_ms=50, cost_usd=0.0001))
+                            input_tokens=100, output_tokens=20, latency_ms=50, cost_usd=0.0001, prompt_version=prompt_version))
         session.flush()
         return res
 
@@ -51,8 +51,7 @@ def scripted(monkeypatch):
 
 @pytest.fixture
 def main_db():
-    eng = make_engine("sqlite://")
-    init_db(eng)
+    eng = fresh_engine()
     with Session(eng) as s:
         yield s
 
