@@ -3,4 +3,6 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# start.sh must have Unix line endings even if the repo was checked out on Windows
+RUN sed -i 's/\r$//' scripts/start.sh && chmod +x scripts/start.sh
+CMD ["scripts/start.sh"]

@@ -9,7 +9,9 @@ import pandas as pd
 import streamlit as st
 from sqlalchemy import select
 
-from app import clock, metrics, report
+import secrets
+
+from app import clock, metrics, report, settings
 from app.db import init_db, session_scope
 from app.llm import router
 from app.models import (Conversation, Escalation, EvalRun, Followup, Lead, LLMCall, Message, Outbox, Payment, Report,
@@ -19,7 +21,20 @@ BLUE = "#257de0"     # single-series bars: one hue, no legend
 INK, MUTED, GRID = "#191919", "#666666", "#e7e7e7"
 
 st.set_page_config(page_title="Sales dashboard", layout="wide")
-init_db()
+
+if settings.DEMO_PASSWORD and not st.session_state.get("authed"):
+    given = st.text_input("Password", type="password")
+    if given and secrets.compare_digest(given, settings.DEMO_PASSWORD):
+        st.session_state.authed = True
+        st.rerun()
+    if given:
+        st.error("Wrong password")
+    st.stop()
+
+try:
+    init_db()
+except Exception:  # noqa: BLE001 - the API creates the schema; a race on first deploy is harmless
+    pass
 
 
 def _room(values: pd.Series) -> alt.Scale:

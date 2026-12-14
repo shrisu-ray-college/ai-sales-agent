@@ -9,7 +9,7 @@ import math
 import re
 import time
 
-from sqlalchemy import delete, select
+from sqlalchemy import Float, bindparam, delete, select
 from sqlalchemy.orm import Session
 
 from app import settings
@@ -68,6 +68,13 @@ def load_kb(session: Session) -> int:
     return len(rows)
 
 
+def cosine_distance_pg(qvec: list[float]):
+    """pgvector's <=> operator. Written out because the Embedding wrapper type hides pgvector's helpers."""
+    from pgvector.sqlalchemy import Vector
+
+    return KBChunk.embedding.op("<=>", return_type=Float)(bindparam("qvec", qvec, type_=Vector(len(qvec))))
+
+
 def search(session: Session, query: str, k: int = 3) -> list[KBChunk]:
     """Top-k chunks by cosine similarity."""
     model = session.scalar(select(KBChunk.embedding_model).limit(1))
@@ -79,9 +86,7 @@ def search(session: Session, query: str, k: int = 3) -> list[KBChunk]:
         qvec = embed([query], session)[0][0]
 
     if session.bind.dialect.name == "postgresql":
-        return list(session.scalars(
-            select(KBChunk).order_by(KBChunk.embedding.cosine_distance(qvec)).limit(k)
-        ))
+        return list(session.scalars(select(KBChunk).order_by(cosine_distance_pg(qvec)).limit(k)))
 
     def cosine(v):
         dot = sum(a * b for a, b in zip(qvec, v))

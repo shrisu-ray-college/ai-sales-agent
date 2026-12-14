@@ -92,7 +92,7 @@ def _tool_loop(ctx: tools.TurnContext, router: Router, messages: list[dict],
     max_rounds = settings.config()["llm"]["max_tool_rounds"]
     for _ in range(max_rounds):
         res = router.chat(ctx.session, messages, purpose="chat",
-                          conversation_id=ctx.conversation.id, tools=tools.TOOL_SPECS)
+                          conversation_id=ctx.conversation.id, tools=tools.tool_specs())
         meta["model"], meta["used_fallback"] = res.model, meta["used_fallback"] or res.used_fallback
         if not res.tool_calls:
             return res.content or ""
@@ -109,7 +109,7 @@ def _tool_loop(ctx: tools.TurnContext, router: Router, messages: list[dict],
     # Too many tool rounds: ask for a final answer with no more tools.
     messages.append({"role": "system", "content": "Answer the customer now without calling more tools."})
     res = router.chat(ctx.session, messages, purpose="chat", conversation_id=ctx.conversation.id,
-                      tools=tools.TOOL_SPECS, tool_choice="none")
+                      tools=tools.tool_specs(), tool_choice="none")
     meta["model"] = res.model
     return res.content or ""
 

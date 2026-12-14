@@ -1,0 +1,62 @@
+# Render blueprint: New > Blueprint > pick this repo. Fill the secrets marked sync:false when asked.
+databases:
+  - name: sales-db
+    plan: free
+    databaseName: sales
+    user: sales
+
+services:
+  - type: web
+    name: sales-agent-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ROLE
+        value: api
+      - key: DATABASE_URL
+        fromDatabase: {name: sales-db, property: connectionString}
+      - key: SEED_IF_EMPTY          # first start on an empty database: seed demo data
+        value: "1"
+      - key: SEED_HISTORY           # include 14 days of generated history in that seed
+        value: "1"
+      - key: DEMO_PASSWORD
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: TEST_INBOX
+        sync: false
+
+  - type: web
+    name: sales-agent-dashboard
+    runtime: docker
+    plan: free
+    envVars:
+      - key: APP_ROLE
+        value: dashboard
+      - key: SCHEDULER_ENABLED
+        value: "0"
+      - key: DATABASE_URL
+        fromDatabase: {name: sales-db, property: connectionString}
+      - key: DEMO_PASSWORD
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: TEST_INBOX
+        sync: false

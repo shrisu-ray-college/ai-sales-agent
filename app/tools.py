@@ -1,7 +1,7 @@
 """Tools the agent can call. Every business rule is enforced here, in code.
 
 To add a tool: write a function taking (ctx, **args) that returns a dict, add its
-JSON schema to TOOL_SPECS, and register it in TOOLS at the bottom of this file.
+JSON schema to tool_specs(), and register it in TOOLS at the bottom of this file.
 """
 import json
 import secrets
@@ -219,35 +219,45 @@ def _fn(name: str, description: str, properties: dict, required: list[str]) -> d
     }}
 
 
-PLAN = {"type": "string", "enum": ["elite", "pro", "home", "pt_addon"]}
-MONTHS = {"type": "integer", "enum": [1, 3, 6, 12]}
+def plan_ids() -> list[str]:
+    return [p["plan"] for p in settings.products_file()["plans"]]
 
-TOOL_SPECS = [
-    _fn("get_product", "Plan details and features (no prices). Omit plan to list all plans.",
-        {"plan": PLAN}, []),
-    _fn("get_pricing", "Current prices in INR. Call this every turn in which you mention a price.",
-        {"plan": PLAN, "duration_months": MONTHS}, []),
-    _fn("search_kb", "Search FAQs, policies, objection handling and competitor notes.",
-        {"query": {"type": "string"}}, ["query"]),
-    _fn("check_discount", "Check whether a discount is allowed. Never offer a discount without calling this.",
-        {"plan": PLAN, "duration_months": MONTHS, "requested_pct": {"type": "number"}},
-        ["plan", "duration_months", "requested_pct"]),
-    _fn("book_trial", "Book the free trial session once the customer has agreed to a day and time.",
-        {"slot": {"type": "string", "description": "day and time, e.g. 'Saturday 7 AM'"},
-         "centre_area": {"type": "string"}, "class_type": {"type": "string"}}, ["slot"]),
-    _fn("create_payment_link", "Create a payment link once the customer has chosen a plan and duration.",
-        {"plan": PLAN, "duration_months": MONTHS, "discount_pct": {"type": "number"}},
-        ["plan", "duration_months"]),
-    _fn("schedule_followup", "Schedule a follow-up message when the customer wants time to decide.",
-        {"in_hours": {"type": "integer"}, "reason": {"type": "string"}}, ["in_hours", "reason"]),
-    _fn("update_lead", "Mark the lead qualified (clear need and budget) or lost (clearly not interested).",
-        {"status": {"type": "string", "enum": ["qualified", "lost"]}, "reason": {"type": "string"}},
-        ["status", "reason"]),
-    _fn("escalate", "Hand over to the human membership team.",
-        {"reason": {"type": "string"}}, ["reason"]),
-    _fn("opt_out", "The customer does not want to be contacted again.",
-        {"reason": {"type": "string"}}, []),
-]
+
+def durations() -> list[int]:
+    return sorted({int(m) for p in settings.products_file()["plans"] for m in p["prices"]})
+
+
+def tool_specs() -> list[dict]:
+    """Tool schemas. Plan ids and durations come from products.yaml, so a new product needs no code change."""
+    plan = {"type": "string", "enum": plan_ids()}
+    months = {"type": "integer", "enum": durations()}
+    return [
+        _fn("get_product", "Plan details and features (no prices). Omit plan to list all plans.",
+            {"plan": plan}, []),
+        _fn("get_pricing", "Current prices in INR. Call this every turn in which you mention a price.",
+            {"plan": plan, "duration_months": months}, []),
+        _fn("search_kb", "Search FAQs, policies, objection handling and competitor notes.",
+            {"query": {"type": "string"}}, ["query"]),
+        _fn("check_discount", "Check whether a discount is allowed. Never offer a discount without calling this.",
+            {"plan": plan, "duration_months": months, "requested_pct": {"type": "number"}},
+            ["plan", "duration_months", "requested_pct"]),
+        _fn("book_trial", "Book the free trial session once the customer has agreed to a day and time.",
+            {"slot": {"type": "string", "description": "day and time, e.g. 'Saturday 7 AM'"},
+             "centre_area": {"type": "string"}, "class_type": {"type": "string"}}, ["slot"]),
+        _fn("create_payment_link", "Create a payment link once the customer has chosen a plan and duration.",
+            {"plan": plan, "duration_months": months, "discount_pct": {"type": "number"}},
+            ["plan", "duration_months"]),
+        _fn("schedule_followup", "Schedule a follow-up message when the customer wants time to decide.",
+            {"in_hours": {"type": "integer"}, "reason": {"type": "string"}}, ["in_hours", "reason"]),
+        _fn("update_lead", "Mark the lead qualified (clear need and budget) or lost (clearly not interested).",
+            {"status": {"type": "string", "enum": ["qualified", "lost"]}, "reason": {"type": "string"}},
+            ["status", "reason"]),
+        _fn("escalate", "Hand over to the human membership team.",
+            {"reason": {"type": "string"}}, ["reason"]),
+        _fn("opt_out", "The customer does not want to be contacted again.",
+            {"reason": {"type": "string"}}, []),
+    ]
+
 
 TOOLS = {
     "get_product": get_product,

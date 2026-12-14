@@ -1,10 +1,12 @@
 """FastAPI app: chat API, lead lookup, trace, simulated payments, follow-ups, admin toggles."""
+import base64
 import logging
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
@@ -39,6 +41,12 @@ def report_job() -> dict:
 async def lifespan(_app: FastAPI):
     init_db()
     with session_scope() as s:
+        empty = not s.scalar(select(func.count()).select_from(Lead))
+    if empty and settings.SEED_IF_EMPTY:
+        import seed
+
+        seed.main(history=settings.SEED_HISTORY)
+    with session_scope() as s:
         sync_products(s)
         clock.load(s)
     scheduler = None
@@ -57,6 +65,24 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Sales Agent", lifespan=lifespan)
+OPEN_PATHS = {"/health"}
+
+
+@app.middleware("http")
+async def demo_password(request: Request, call_next):
+    """HTTP Basic auth on every route when DEMO_PASSWORD is set (any user name)."""
+    if settings.DEMO_PASSWORD and request.url.path not in OPEN_PATHS:
+        ok = False
+        header = request.headers.get("authorization", "")
+        if header.startswith("Basic "):
+            try:
+                _, _, given = base64.b64decode(header[6:]).decode().partition(":")
+                ok = secrets.compare_digest(given, settings.DEMO_PASSWORD)
+            except (ValueError, UnicodeDecodeError):
+                ok = False
+        if not ok:
+            return Response("Password required", status_code=401, headers={"WWW-Authenticate": 'Basic realm="sales demo"'})
+    return await call_next(request)
 
 
 # ---------------------------------------------------------------- chat
@@ -289,11 +315,14 @@ def outbox(limit: int = 50):
 
 @app.post("/admin/reload")
 def reload_config():
-    """Re-read config.yaml and products.yaml, resync product prices."""
+    """Re-read config.yaml and products.yaml, resync prices, and re-embed the knowledge base."""
+    from app.kb import load_kb
+
     settings.reload()
     with session_scope() as s:
         n = sync_products(s)
-    return {"ok": True, "products": n}
+        chunks = load_kb(s)
+    return {"ok": True, "products": n, "kb_chunks": chunks}
 
 
 @app.get("/health")

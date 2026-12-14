@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app import clock, settings
 from app.leads import advance_status, escalate
 from app.llm import LLMUnavailable, Router
+from app.tools import plan_ids
 from app.models import Conversation, Escalation, Followup, Lead, Message, Payment, ReviewItem, Trial, utcnow
 
 OBJECTIONS = ["price", "timing", "location", "competitor", "past_failure", "discount",
@@ -29,7 +30,7 @@ PROMPT = """You review a sales chat between a gym membership advisor and a lead.
 - "intent": one of {intents}
 - "sentiment": one of "positive", "neutral", "negative"
 - "objections": list, each one of {objections} (empty if none)
-- "products_discussed": list of plan ids from "elite", "pro", "home", "pt_addon"
+- "products_discussed": list of plan ids from {plans}
 - "recommended_plan": {{"plan": <plan id>, "duration_months": 1|3|6|12}} or null
 - "next_action": one of "followup", "human", "none"
 - "followup_reason": short reason if next_action is "followup", else ""
@@ -128,7 +129,7 @@ def analyze(session: Session, router: Router, conv_id: int) -> dict:
 
     try:
         res = router.chat(session, [{"role": "user", "content": PROMPT.format(
-            dispositions=DISPOSITIONS, intents=INTENTS, objections=OBJECTIONS,
+            dispositions=DISPOSITIONS, intents=INTENTS, objections=OBJECTIONS, plans=plan_ids(),
             facts=json.dumps(facts), transcript=transcript[-12000:])}],
             purpose="analyzer", conversation_id=conv.id, json_mode=True)
         data = json.loads(res.content or "{}")
@@ -143,7 +144,7 @@ def analyze(session: Session, router: Router, conv_id: int) -> dict:
     conv.intent = data.get("intent") if data.get("intent") in INTENTS else None
     conv.sentiment = data.get("sentiment") if data.get("sentiment") in ("positive", "neutral", "negative") else None
     conv.objections = [o for o in data.get("objections") or [] if o in OBJECTIONS]
-    conv.products_discussed = [p for p in data.get("products_discussed") or [] if p in ("elite", "pro", "home", "pt_addon")]
+    conv.products_discussed = [p for p in data.get("products_discussed") or [] if p in plan_ids()]
     conv.next_action = data.get("next_action") if data.get("next_action") in ("followup", "human", "none") else None
     conv.analyzed_at = utcnow()
 

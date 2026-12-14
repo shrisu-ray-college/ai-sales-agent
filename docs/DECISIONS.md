@@ -42,10 +42,10 @@ Context: Docker is not always available on the dev machine; the deploy uses Post
 Decision: one SQLAlchemy schema; embeddings use pgvector on Postgres and a JSON column with in-Python cosine search on SQLite.
 Trade-off: SQLite search is a linear scan, fine for a KB of tens of chunks.
 
-### D-09: `create_all` instead of migrations for now
-Context: the schema is still changing phase to phase.
-Decision: `init_db()` creates tables from `app/models.py`; Alembic is added once the schema settles before deploy.
-Trade-off: schema changes during development need a reseed (`python seed.py`).
+### D-09: `create_all` instead of migrations
+Context: the schema changed every phase; the deployed database is a demo database that can be reset.
+Decision: `init_db()` creates missing tables from `app/models.py` at startup; schema changes go with a reset (`python seed.py` or the Reset demo button). Alembic is the first step before any real production data (see LIMITATIONS.md).
+Trade-off: a column change on a live database needs a reset.
 
 ### D-10: Local hashing embeddings when no API key
 Context: the app and tests should run offline.
@@ -122,3 +122,17 @@ Trade-off: the judge is the most expensive call in a run; runs are on demand, no
 ### D-26: One review queue for eval failures and real conversations
 Context: the improvement loop needs one place where problems are labelled and tracked to a fix.
 Decision: `review_items` holds failed eval cases, weak real conversations (rules in the analyzer, plus `evals.review_real`) and judge audits; the dashboard labels them by cause.
+
+### D-27: A shared demo password on every route
+Context: a public URL lets anyone call `/chat` (spending API credits) or `/admin/reset`.
+Decision: `DEMO_PASSWORD` turns on HTTP Basic auth for the API (except `/health`) and a password gate on the dashboard.
+Trade-off: one shared secret, no roles; enough for a demo, not for production.
+
+### D-28: One image, two roles, one blueprint
+Context: the API and dashboard share all code and the database.
+Decision: one Docker image; `APP_ROLE` picks uvicorn or Streamlit. `render.yaml` defines both services and Postgres, so a deploy is one blueprint. An empty database is seeded on first start.
+Trade-off: free instances sleep, pausing the in-process scheduler (documented, with workarounds).
+
+### D-29: Tool schemas built from the catalogue
+Context: "add a new product" is a likely live request; a hard-coded plan list in the tool schemas would need a code change.
+Decision: plan ids and durations in the tool schemas and the analyzer come from `products.yaml`; `/admin/reload` re-reads it and re-embeds the knowledge base.

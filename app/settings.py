@@ -13,7 +13,15 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
 
-DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{ROOT / 'sales_agent.db'}")
+def _db_url(url: str) -> str:
+    """Hosts hand out postgres:// URLs; SQLAlchemy needs the psycopg driver named."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
+DATABASE_URL = _db_url(os.getenv("DATABASE_URL") or f"sqlite:///{ROOT / 'sales_agent.db'}")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 SMTP_HOST = os.getenv("SMTP_HOST", "")
@@ -22,7 +30,12 @@ SMTP_USER = os.getenv("SMTP_USER", "")
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
 TEST_INBOX = os.getenv("TEST_INBOX", "")
 SCHEDULER_ENABLED = os.getenv("SCHEDULER_ENABLED", "1") != "0"
-PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
+# Render sets RENDER_EXTERNAL_URL for each web service; used for payment links.
+PUBLIC_BASE_URL = (os.getenv("PUBLIC_BASE_URL") or os.getenv("RENDER_EXTERNAL_URL") or "http://localhost:8000").rstrip("/")
+# When set, every page except /health asks for this password (protects API credits on a public URL).
+DEMO_PASSWORD = os.getenv("DEMO_PASSWORD", "")
+SEED_IF_EMPTY = os.getenv("SEED_IF_EMPTY", "0") == "1"
+SEED_HISTORY = os.getenv("SEED_HISTORY", "0") == "1"
 
 CONFIG_PATH = ROOT / "config.yaml"
 PRODUCTS_PATH = ROOT / "data" / "products.yaml"

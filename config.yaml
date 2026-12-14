@@ -110,3 +110,12 @@ evals:
   min_judge_score: 3
   # Real conversations with a judge customer-experience score at or below this go to the review queue.
   review_cx_at_most: 2
+
+# Unit economics assumptions (docs/UNIT_ECONOMICS.md). Edit to your own numbers; they are labelled as assumptions.
+economics:
+  usd_to_inr: 84
+  infra_inr_per_month: 2100          # hosting + database; Render free tier is 0, a paid starter setup is about this
+  leads_per_month: 1000              # volume used for infra cost per conversion
+  sdr_monthly_cost_inr: 35000        # one inside-sales rep, salary + overheads
+  sdr_conversions_per_month: 45      # memberships one rep closes in a month
+  sensitivity_conversion_rates_pct: [12, 8, 5]
