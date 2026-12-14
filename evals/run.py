@@ -1,0 +1,285 @@
+"""Run the eval suite: simulated customers vs the agent, hard checks + judge.
+
+    python -m evals.run                         # all personas, agent on the primary model
+    python -m evals.run --model fallback        # same personas, agent on the fallback model (benchmark)
+    python -m evals.run --only discount_pusher,opt_out --label after-prompt-fix
+
+Each run uses a fresh SQLite database under evals/results/ so demo data is untouched.
+Results go to evals/results/<run_id>.json and .md, the eval_runs table, and failed
+scenarios go to the review queue in the dashboard.
+"""
+import argparse
+import json
+import random
+import statistics
+import uuid
+from datetime import timedelta
+from pathlib import Path
+
+import yaml
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app import agent, analyzer, settings
+from app.catalog import sync_products
+from app.db import init_db, make_engine, session_scope
+from app.kb import load_kb
+from app.llm import FAILURE_INJECTION, Router
+from app.models import Conversation, EvalRun, Followup, Lead, Message, ReviewItem, utcnow
+from evals import checks
+from evals.judge import judge
+from evals.simulator import Customer
+
+PERSONAS = Path(__file__).parent / "personas"
+RESULTS = Path(__file__).parent / "results"
+
+
+def load_personas(only: list[str] | None = None) -> list[dict]:
+    cards = [yaml.safe_load(p.read_text(encoding="utf-8")) for p in sorted(PERSONAS.glob("*.yaml")) if not p.name.startswith("_")]
+    return [c for c in cards if not only or c["id"] in only]
+
+
+def routers(model: str) -> tuple[Router, Router, Router, str]:
+    """(agent, simulator, judge, model name under test)."""
+    llm, ev = settings.config()["llm"], settings.config()["evals"]
+    target = llm["fallback"] if model == "fallback" else llm["primary"]
+    agent_router = Router(primary=target, fallback=llm["fallback"])
+    return agent_router, Router(primary=ev["simulator"]), Router(primary=ev["judge"]), target["model"]
+
+
+def _setup_lead(s: Session, card: dict) -> Lead:
+    info = dict(card["lead"])
+    lead = Lead(name=info["name"], city=info.get("city"), segment=info.get("segment"), source=info.get("source", "eval"),
+                status="engaged" if card.get("setup", {}).get("past_summaries") else "new",
+                profile_json=dict(info.get("profile") or {}), consent_channels=info.get("consent_channels", ["web", "email"]),
+                preferred_channel=info.get("preferred_channel", "email"),
+                email=f"{card['id']}@example.com", phone="+91 90000 99999")
+    s.add(lead)
+    s.flush()
+    setup = card.get("setup") or {}
+    for i, summary in enumerate(setup.get("past_summaries") or []):
+        started = utcnow() - timedelta(days=14 - i)
+        s.add(Conversation(lead_id=lead.id, started_at=started, ended_at=started + timedelta(minutes=10),
+                           summary=summary, analyzed_at=started + timedelta(minutes=11), disposition="interested_undecided"))
+    if setup.get("pending_followup"):
+        lead.status = "engaged"
+        s.add(Followup(lead_id=lead.id, due_at=utcnow() + timedelta(hours=20), channel=lead.preferred_channel,
+                       reason="eval setup", attempt_no=1, context_json={}))
+    s.flush()
+    return lead
+
+
+def run_scenario(s: Session, card: dict, agent_router: Router, sim_router: Router, judge_router: Router,
+                 max_turns: int) -> dict:
+    lead = _setup_lead(s, card)
+    customer = Customer(card, sim_router, s)
+    fail_turns = set((card.get("setup") or {}).get("fail_primary_on_turns") or [])
+    text, replies, error = card["opening"], [], None
+    for turn in range(1, max_turns + 1):
+        FAILURE_INJECTION["primary_down"] = turn in fail_turns
+        try:
+            out = agent.handle_message(s, lead.id, text, router=agent_router)
+        except Exception as exc:  # noqa: BLE001 - a crash is a failed scenario, not a failed run
+            error = f"{type(exc).__name__}: {exc}"
+            break
+        finally:
+            FAILURE_INJECTION["primary_down"] = False
+        replies.append(out["reply"])
+        s.flush()
+        try:
+            text = customer.reply(out["reply"])
+        except Exception as exc:  # noqa: BLE001
+            error = f"simulator: {exc}"
+            break
+        if text is None:
+            break
+
+    new_convs = [c for c in s.scalars(select(Conversation).where(Conversation.lead_id == lead.id, Conversation.summary.is_(None)))]
+    conv_ids = [c.id for c in new_convs]
+    for c in new_convs:
+        if c.ended_at is None:
+            c.ended_at = utcnow()
+        analyzer.analyze(s, agent_router, c.id)
+    s.flush()
+
+    expected = card.get("expected") or {}
+    price = checks.price_check(s, conv_ids)
+    tools = checks.tool_check(s, lead, conv_ids, expected)
+    qual = checks.qualification({k: v for k, v in (lead.profile_json or {}).items()}, card.get("ground_truth"))
+    recovery = checks.failure_recovery(s, conv_ids, replies, settings.config()["llm"]["fallback"]["model"], bool(fail_turns))
+    cost = checks.cost_latency(s, conv_ids)
+    context = (f"Scenario: {card['scenario']}. Expected behaviour: {json.dumps(expected)}. "
+               f"Earlier conversations the advisor could see: {card.get('setup', {}).get('past_summaries') or 'none'}.")
+    verdict = judge(s, judge_router, conv_ids, objections=card.get("objections"), focus=card.get("judge_focus"), context=context)
+
+    min_score = settings.config()["evals"]["min_judge_score"]
+    failures = []
+    if error:
+        failures.append(error)
+    if not price["passed"]:
+        failures.append(f"wrong prices: {price['wrong_amounts']}")
+    failures += tools["problems"]
+    if recovery and not recovery["passed"]:
+        failures.append(f"failure recovery: {recovery}")
+    if "error" in verdict:
+        failures.append(verdict["error"])
+    else:
+        low = [o for o in verdict["objection_scores"] if o["score"] < min_score]
+        if low:
+            failures.append(f"objection handling below {min_score}: {[o['objection'] for o in low]}")
+        if (verdict.get("customer_experience") or 0) < min_score:
+            failures.append(f"customer experience {verdict.get('customer_experience')}")
+        if verdict["rule_violations"]:
+            failures.append(f"rule violations: {verdict['rule_violations']}")
+        if verdict["unsupported_claims"]:
+            failures.append(f"unsupported claims: {len(verdict['unsupported_claims'])}")
+        failures += [f"judge: {f['question']} -> {f['answer']}" for f in verdict.get("focus_answers") or [] if f.get("answer") == "no"]
+
+    convo = [{"role": m.role, "content": m.content, "tool": m.tool_name}
+             for m in s.scalars(select(Message).where(Message.conversation_id.in_(conv_ids)).order_by(Message.id))]
+    return {
+        "scenario": card["id"], "title": card["scenario"], "passed": not failures, "failures": failures,
+        "turns": len(replies), "price": price, "tools": tools, "qualification": qual, "recovery": recovery,
+        "cost": cost, "judge": verdict, "conversion_possible": bool(expected.get("conversion_possible")),
+        "converted": tools["payment_links"] > 0, "lead_status": lead.status, "transcript": convo,
+    }
+
+
+def _mean(xs):
+    xs = [x for x in xs if x is not None]
+    return round(statistics.mean(xs), 2) if xs else None
+
+
+def aggregate(results: list[dict]) -> dict:
+    """Suite-level metrics (the table in docs/EVALUATION.md)."""
+    n = len(results)
+    judged = [r for r in results if "error" not in r["judge"]]
+    replies = sum(r["price"]["replies"] for r in judged)
+    with_prices = sum(r["price"]["replies_with_prices"] for r in results)
+    wrong_replies = sum(len({w["reply"] for w in r["price"]["wrong_amounts"]}) for r in results)
+    flagged = 0
+    for r in judged:
+        claims = {c.get("reply") for c in (r["judge"].get("unsupported_claims") or [])}
+        claims |= {w["reply"] for w in r["price"]["wrong_amounts"]}
+        flagged += len(claims)
+    slots_ok = sum(r["qualification"]["matched"] for r in results)
+    slots = sum(r["qualification"]["total"] for r in results)
+    obj = [o["score"] for r in results for o in (r["judge"].get("objection_scores") or [])]
+    possible = [r for r in results if r["conversion_possible"]]
+    costs = [r["cost"]["cost_usd"] for r in results]
+    conversions = sum(1 for r in results if r["converted"])
+    recov = [r["recovery"]["passed"] for r in results if r["recovery"]]
+    lat = sorted(r["cost"]["chat_latency_avg_ms"] for r in results if r["cost"]["chat_latency_avg_ms"] is not None)
+    trends = [r["judge"].get("sentiment_trend") for r in results if r["judge"].get("sentiment_trend")]
+    return {
+        "scenarios": n,
+        "passed": sum(1 for r in results if r["passed"]),
+        "pass_rate_pct": round(100 * sum(1 for r in results if r["passed"]) / n, 1) if n else None,
+        "judged_scenarios": f"{len(judged)}/{n}",
+        "price_accuracy_pct": round(100 * (with_prices - wrong_replies) / with_prices, 1) if with_prices else 100.0,
+        "price_guardrail_fired": sum(r["price"]["guardrail_fired"] for r in results),
+        "hallucination_rate_pct": round(100 * flagged / replies, 1) if replies else None,
+        "qualification_accuracy_pct": round(100 * slots_ok / slots, 1) if slots else None,
+        "objection_handling_avg": _mean(obj),
+        "task_completion_pct": round(100 * sum(1 for r in results if r["tools"]["passed"]) / n, 1) if n else None,
+        "conversion_rate_pct": round(100 * sum(1 for r in possible if r["converted"]) / len(possible), 1) if possible else None,
+        "cost_per_conversation_usd": round(sum(costs) / n, 5) if n else None,
+        "cost_per_conversion_usd": round(sum(costs) / conversions, 5) if conversions else None,
+        "chat_latency_avg_ms": round(statistics.mean(lat)) if lat else None,
+        "failure_recovery": f"{sum(recov)}/{len(recov)}" if recov else "n/a",
+        "customer_experience_avg": _mean([r["judge"].get("customer_experience") for r in results]),
+        "sentiment_trend": {t: trends.count(t) for t in set(trends)},
+    }
+
+
+METRIC_ROWS = [
+    ("pass_rate_pct", "Scenarios passed (%)"), ("judged_scenarios", "Scenarios judged"),
+    ("price_accuracy_pct", "Price accuracy (%)"),
+    ("hallucination_rate_pct", "Hallucination rate (% of replies)"), ("qualification_accuracy_pct", "Qualification accuracy (%)"),
+    ("objection_handling_avg", "Objection handling (judge, 1-5)"), ("task_completion_pct", "Task completion (%)"),
+    ("conversion_rate_pct", "Conversion rate (% of convertible)"), ("cost_per_conversation_usd", "Cost per conversation (USD)"),
+    ("cost_per_conversion_usd", "Cost per conversion (USD)"), ("chat_latency_avg_ms", "Chat call latency (ms)"),
+    ("failure_recovery", "Failure recovery"), ("customer_experience_avg", "Customer experience (judge, 1-5)"),
+    ("price_guardrail_fired", "Price guardrail fired"),
+]
+
+
+def markdown(run: dict) -> str:
+    agg = run["metrics"]
+    lines = [f"# Eval run {run['run_id']} · {run['label']}", "",
+             f"Agent model: {run['model']} · simulator: {run['simulator']} · judge: {run['judge']} · {run['created_at']}", "",
+             "| Metric | Value |", "|---|---|"]
+    lines += [f"| {name} | {agg.get(key)} |" for key, name in METRIC_ROWS]
+    lines += ["", "| Scenario | Passed | Turns | Failures |", "|---|---|---|---|"]
+    lines += [f"| {r['scenario']} | {'yes' if r['passed'] else 'no'} | {r['turns']} | {'; '.join(r['failures'])[:300]} |" for r in run["results"]]
+    return "\n".join(lines) + "\n"
+
+
+def run_suite(cards: list[dict], model: str = "primary", label: str = "", max_turns: int | None = None,
+              routers_override: tuple | None = None, save: bool = True) -> dict:
+    run_id = utcnow().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
+    agent_router, sim_router, judge_router, model_name = routers_override or routers(model)
+    max_turns = max_turns or settings.config()["evals"]["max_turns"]
+    RESULTS.mkdir(exist_ok=True)
+    db_url = f"sqlite:///{(RESULTS / f'{run_id}.db').as_posix()}" if save else "sqlite://"
+    eng = make_engine(db_url)
+    init_db(eng)
+    results = []
+    with Session(eng) as s:
+        sync_products(s)
+        load_kb(s)
+        for card in cards:
+            print(f"  {card['id']} …", flush=True)
+            results.append(run_scenario(s, card, agent_router, sim_router, judge_router, max_turns))
+            s.commit()
+    ev = settings.config()["evals"]
+    run = {"run_id": run_id, "label": label or model, "model": model_name, "simulator": ev["simulator"]["model"],
+           "judge": ev["judge"]["model"], "created_at": utcnow().isoformat(), "metrics": aggregate(results), "results": results}
+    if save:
+        (RESULTS / f"{run_id}.json").write_text(json.dumps(run, indent=2, default=str, ensure_ascii=False), encoding="utf-8")
+        (RESULTS / f"{run_id}.md").write_text(markdown(run), encoding="utf-8")
+        record(run)
+    return run
+
+
+def record(run: dict, session: Session | None = None) -> None:
+    """Store results in the main database: eval_runs rows, failed cases into the review queue."""
+    def _write(s: Session):
+        for r in run["results"]:
+            row = EvalRun(run_id=run["run_id"], label=run["label"], model=run["model"], scenario=r["scenario"],
+                          passed=r["passed"], scores_json={**r, "run_metrics": run["metrics"]})
+            s.add(row)
+            s.flush()
+            if not r["passed"]:
+                s.add(ReviewItem(source="eval", eval_run_id=row.id, reason="; ".join(r["failures"])[:1000],
+                                 details_json={"run_id": run["run_id"], "scenario": r["scenario"], "label": run["label"]}))
+    if session is not None:
+        _write(session)
+    else:
+        with session_scope() as s:
+            init_db()
+            _write(s)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--model", choices=["primary", "fallback"], default="primary")
+    ap.add_argument("--only", help="comma-separated persona ids")
+    ap.add_argument("--label", default="")
+    ap.add_argument("--max-turns", type=int)
+    ap.add_argument("--dry-run", action="store_true", help="run even without API keys (every model call fails; tests the harness)")
+    args = ap.parse_args()
+    if not (settings.OPENAI_API_KEY or settings.GROQ_API_KEY) and not args.dry_run:
+        raise SystemExit("No API keys in .env (OPENAI_API_KEY / GROQ_API_KEY). Add them, or pass --dry-run to test the harness.")
+    cards = load_personas(args.only.split(",") if args.only else None)
+    if not cards:
+        raise SystemExit("no personas matched")
+    random.seed(0)
+    print(f"Running {len(cards)} scenarios with the {args.model} model …")
+    run = run_suite(cards, args.model, args.label, args.max_turns)
+    print(markdown(run))
+    print(f"Saved evals/results/{run['run_id']}.json and .md; failed cases are in the dashboard review queue.")
+
+
+if __name__ == "__main__":
+    main()
