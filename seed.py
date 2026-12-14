@@ -7,12 +7,11 @@ and emails use example.com, so nothing can reach a real person.
 import random
 from datetime import timedelta
 
-from sqlalchemy import delete
-
 from app.catalog import sync_products
-from app.db import init_db, session_scope
+from app import clock
+from app.db import reset_db, session_scope
 from app.kb import load_kb
-from app.models import Conversation, Escalation, Followup, Lead, LLMCall, Message, Payment, Trial, utcnow
+from app.models import Conversation, Lead, utcnow
 
 FIRST = ["Aarav", "Diya", "Rohan", "Ananya", "Kabir", "Isha", "Vikram", "Meera", "Arjun", "Priya",
          "Sahil", "Neha", "Karan", "Tanvi", "Aditya", "Riya", "Nikhil", "Pooja", "Siddharth", "Kavya"]
@@ -72,12 +71,11 @@ def make_leads(rng: random.Random) -> list[Lead]:
 
 
 def main() -> None:
-    init_db()
+    """Drops every table and reseeds. Used by `python seed.py` and the demo reset button."""
+    reset_db()
     rng = random.Random(42)
     with session_scope() as s:
-        for table in (Message, Followup, Escalation, LLMCall, Trial, Payment, Conversation, Lead):
-            s.execute(delete(table))
-
+        clock.set_offset(s, 0)
         n_products = sync_products(s)
         leads = make_leads(rng)
         s.add_all(leads)
@@ -89,8 +87,9 @@ def main() -> None:
             started = utcnow() - timedelta(days=6 + 3 * i)
             s.add(Conversation(
                 lead_id=lead.id, channel="web", started_at=started, ended_at=started + timedelta(minutes=9),
-                summary=summary, disposition=outcome, intent="considering", sentiment="neutral",
+                summary=summary, disposition=outcome, intent="exploring", sentiment="neutral",
                 objections=objections, products_discussed=products, outcome=outcome,
+                analyzed_at=started + timedelta(minutes=10),
             ))
 
         n_chunks = load_kb(s)

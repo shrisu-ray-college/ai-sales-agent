@@ -16,6 +16,12 @@ load_dotenv(ROOT / ".env")
 DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{ROOT / 'sales_agent.db'}")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
+SMTP_HOST = os.getenv("SMTP_HOST", "")
+SMTP_PORT = int(os.getenv("SMTP_PORT", "587") or 587)
+SMTP_USER = os.getenv("SMTP_USER", "")
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+TEST_INBOX = os.getenv("TEST_INBOX", "")
+SCHEDULER_ENABLED = os.getenv("SCHEDULER_ENABLED", "1") != "0"
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
 
 CONFIG_PATH = ROOT / "config.yaml"

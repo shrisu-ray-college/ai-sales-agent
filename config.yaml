@@ -20,12 +20,19 @@ discount:
   escalate_when_pushed_above_limit: true
 
 followups:
-  # Hours after the last unanswered message. Attempt N uses delays_hours[N-1].
+  # Attempt N falls due delays_hours[N-1] after the lead's last message.
   delays_hours: [24, 72, 168]
   max_attempts: 3
+  # After the last attempt goes unanswered this long, the lead is marked lost (no response).
+  mark_lost_after_hours: 72
   worker_interval_minutes: 5
   eligible_statuses: [engaged, qualified, trial_booked]
+  # A lead at or above this score that ignores the first follow-up goes to the human queue.
   escalate_cold_lead_score_at_least: 70
+
+analyzer:
+  # An open conversation with no message for this long is closed and analysed.
+  idle_minutes: 30
 
 escalation:
   angry_messages_before_escalation: 2
@@ -48,6 +55,9 @@ escalation:
   budget_above_inr: null   # e.g. 20000 to escalate high-budget leads
   # Two refused discount requests in one conversation -> escalate
   discount_refusals_before_escalation: 2
+
+# A message that is exactly one of these (any case) opts the lead out.
+opt_out_exact: [stop, unsubscribe, stop all, opt out]
 
 # Any of these in a customer message opts them out immediately, no model involved.
 opt_out_phrases:

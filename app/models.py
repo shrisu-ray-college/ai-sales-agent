@@ -1,9 +1,11 @@
 """Database tables. This file is the schema."""
-from datetime import datetime, timezone
+from datetime import datetime
 
 from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import TypeDecorator
+
+from app import clock
 
 LEAD_STATUSES = (
     "new", "engaged", "qualified", "trial_booked",
@@ -14,7 +16,8 @@ CHANNELS = ("web", "email", "whatsapp", "sms")
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    """Current UTC time, including any demo fast-forward offset (see app/clock.py)."""
+    return clock.now()
 
 
 class Embedding(TypeDecorator):
@@ -71,6 +74,8 @@ class Conversation(Base):
     objections: Mapped[list] = mapped_column(JSON, default=list)
     products_discussed: Mapped[list] = mapped_column(JSON, default=list)
     outcome: Mapped[str | None] = mapped_column(String(40))
+    next_action: Mapped[str | None] = mapped_column(String(40))
+    analyzed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Message(Base):
@@ -94,6 +99,8 @@ class Followup(Base):
     context_json: Mapped[dict] = mapped_column(JSON, default=dict)
     attempt_no: Mapped[int] = mapped_column(Integer, default=1)
     status: Mapped[str] = mapped_column(String(20), default="pending", index=True)  # pending|sent|cancelled|done
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Escalation(Base):
@@ -179,3 +186,24 @@ class Payment(Base):
     status: Mapped[str] = mapped_column(String(20), default="pending")   # pending|paid|expired
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Outbox(Base):
+    """Every outbound message, including ones the opt-out gate blocked."""
+    __tablename__ = "outbox"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lead_id: Mapped[int] = mapped_column(ForeignKey("leads.id", ondelete="CASCADE"), index=True)
+    followup_id: Mapped[int | None] = mapped_column(ForeignKey("followups.id", ondelete="SET NULL"))
+    channel: Mapped[str] = mapped_column(String(20))
+    to_address: Mapped[str | None] = mapped_column(String(200))
+    subject: Mapped[str | None] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(30))   # simulated | delivered_test_inbox | blocked | failed
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AppState(Base):
+    __tablename__ = "app_state"
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)

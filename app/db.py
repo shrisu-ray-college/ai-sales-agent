@@ -29,6 +29,13 @@ def init_db(eng=None) -> None:
     Base.metadata.create_all(eng)
 
 
+def reset_db(eng=None) -> None:
+    """Drop and recreate every table (demo reset; also picks up schema changes)."""
+    eng = eng or engine
+    Base.metadata.drop_all(eng)
+    init_db(eng)
+
+
 @contextmanager
 def session_scope():
     session = SessionLocal()
