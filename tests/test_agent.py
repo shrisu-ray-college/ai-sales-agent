@@ -10,35 +10,7 @@ from app.catalog import sync_products
 from app.db import init_db, make_engine
 from app.leads import advance_status
 from app.models import Escalation, Followup, Lead, LLMCall, Message, Payment
-
-
-class FakeRouter:
-    """Returns scripted chat results; slot extraction returns a fixed JSON."""
-
-    def __init__(self, script, slots=None, sentiment="neutral"):
-        self.script = list(script)
-        self.slots = slots or {}
-        self.sentiment = sentiment
-        self.chat_calls = 0
-
-    def chat(self, session, messages, *, purpose, conversation_id=None, tools=None, json_mode=False, tool_choice=None):
-        if purpose == "slots":
-            return llm.LLMResult(content=json.dumps({"slots": self.slots, "contradictions": [], "sentiment": self.sentiment}), model="fake")
-        self.chat_calls += 1
-        if not self.script:
-            raise llm.LLMUnavailable("script exhausted")
-        step = self.script.pop(0)
-        if isinstance(step, Exception):
-            raise step
-        return step
-
-
-def say(text):
-    return llm.LLMResult(content=text, model="fake")
-
-
-def call(name, **args):
-    return llm.LLMResult(content=None, tool_calls=[llm.ToolCall(id=f"c-{name}", name=name, arguments=args)], model="fake")
+from tests.conftest import FakeRouter, call, say
 
 
 @pytest.fixture
