@@ -84,3 +84,24 @@ Decision: paid, opted out, trial booked and payment link sent are read from the 
 ### D-17: Follow-up timing counts from the lead's last message
 Context: "1st after 24h, 2nd after 72h, 3rd after 7 days".
 Decision: attempt N is due delays_hours[N-1] after the lead's last message, so the gaps between attempts are 24h, 48h and 96h. A reply resets the chain.
+
+### D-18: One metrics module for the dashboard and the report
+Context: two views of the same numbers drift apart if each runs its own queries.
+Decision: `app/metrics.py` returns plain dicts; the dashboard and the report both call it.
+
+### D-19: Funnel stages from evidence, not current status
+Context: a lead's status is its *latest* state. A lead that booked a trial and was later marked lost would vanish from the trial stage.
+Decision: a stage counts as reached if there is evidence for it (customer messages, payment link, trial, paid payment).
+Trade-off: the funnel is not a strict subset chain (a lead can pay without booking a trial).
+
+### D-20: The report's numbers are checked like the agent's prices
+Context: a sales manager acts on the report; an invented percentage is worse than none.
+Decision: every percentage and ₹ amount in the model's narrative must appear in the computed metrics. One rewrite, then a rule-based narrative. All tables are generated in code.
+
+### D-21: Generated history is flagged and has no model-call rows
+Context: an empty dashboard demos badly, but fake cost data would corrupt the unit economics.
+Decision: `seed.py --history` creates funnel data only, flagged `_history`, and the dashboard shows the count. `llm_calls` only ever holds real calls.
+
+### D-22: The dashboard reads the database directly
+Context: Streamlit could call the API or read the DB.
+Decision: direct reads through `app/metrics.py`, no extra API layer. Actions that change shared state in the API process (clock, failure toggle) stay in the chat UI; the dashboard only resolves escalations and generates reports.

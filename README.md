@@ -21,7 +21,9 @@ High-intent fitness leads lose motivation quickly when questions about pricing, 
 uv venv .venv && uv pip install -r requirements.txt   # or: python -m venv .venv && pip install -r requirements.txt
 cp .env.example .env                                    # add API keys
 python seed.py                                          # schema + products + 30 leads + KB
+                                                        # add --history for 14 days of generated funnel data
 uvicorn app.main:app --reload                           # chat UI at http://localhost:8000/
+streamlit run dashboard.py                              # dashboard at http://localhost:8501/
 pytest -q
 ```
 
@@ -51,6 +53,9 @@ docker compose exec app python seed.py
 | Follow-up timing, stop rules, message writing | `app/followups.py` (timing numbers in `config.yaml` → `followups`) |
 | Outbound channels, opt-out gate, outbox | `app/channels.py` |
 | Demo clock (fast-forward) | `app/clock.py` |
+| Metrics (one place, used by dashboard and report) | `app/metrics.py` |
+| Daily report | `app/report.py` (schedule hour in `config.yaml` → `reports`) |
+| Dashboard | `dashboard.py` |
 | Decisions | `docs/DECISIONS.md` |
 
 ## API
@@ -66,6 +71,8 @@ docker compose exec app python seed.py
 | `POST /admin/failure` `{primary_down}` | Simulate a primary model outage |
 | `POST /admin/fast-forward` `{hours}` | Move the clock forward and run the follow-up worker |
 | `POST /admin/run-followups` | Run the follow-up worker now |
+| `POST /admin/report` | Generate the daily report now |
+| `GET /reports`, `GET /reports/{id}` | List reports / view one as HTML |
 | `GET /outbox` | Every outbound message, including ones the opt-out gate blocked |
 | `POST /admin/reset` | Drop all data and reseed the demo |
 | `POST /admin/reload` | Re-read `config.yaml` and `products.yaml` |
@@ -79,3 +86,24 @@ docker compose exec app python seed.py
 5. High-score leads (70+) that ignore the first follow-up go to the human queue.
 
 Messages are simulated and shown in the outbox. Set `SMTP_*` and `TEST_INBOX` in `.env` to have email follow-ups actually delivered, only ever to `TEST_INBOX`.
+
+## Dashboard and daily report
+
+`streamlit run dashboard.py` opens the dashboard with these tabs:
+- **Overview:** headline figures, the funnel and the last 24 hours.
+- **Conversion:** by segment, source and product, plus revenue by plan.
+- **Objections & losses:** objections, lost reasons and conversation outcomes.
+- **Queues:** the human handoff queue (assign or resolve) and the follow-up queue.
+- **Model ops:** calls, failure rate, fallback use, latency and cost by purpose and model.
+- **Lead drill-down:** profile, transcripts with tool calls, model calls, follow-ups and messages sent.
+- **Reports:** generate a report now or read past ones.
+
+The daily report runs at 21:00 IST (and on the dashboard button or `POST /admin/report`):
+1. Metrics for the last 24 hours and all time are computed in SQL (`app/metrics.py`).
+2. The model writes *What happened / Problems / Recommended actions* from those metrics and summaries of conversations that did not convert.
+3. Every percentage and ₹ amount in that text must appear in the metrics; otherwise it is rewritten once, then replaced by a rule-based narrative.
+4. The report is saved to `reports/`, stored in the `reports` table, and emailed to `TEST_INBOX` if SMTP is set.
+
+Funnel stages count the furthest stage a lead *reached* (from messages, payment links, trials and payments), so a lead who booked a trial and later went cold still counts at the trial stage.
+
+`python seed.py --history` adds 120 leads of generated history so the dashboard has something to show before real traffic. Those leads are flagged and the dashboard says how many there are; no model calls are generated, so cost and latency figures stay measured.
