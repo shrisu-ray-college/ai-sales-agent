@@ -150,8 +150,12 @@ class LLMCall(Base):
 
 
 class EvalRun(Base):
+    """One scenario result. Rows with the same run_id form one eval run."""
     __tablename__ = "eval_runs"
     id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[str] = mapped_column(String(40), index=True, default="")
+    label: Mapped[str] = mapped_column(String(80), default="")
+    model: Mapped[str] = mapped_column(String(80), default="")
     scenario: Mapped[str] = mapped_column(String(80))
     passed: Mapped[bool] = mapped_column(Boolean)
     scores_json: Mapped[dict] = mapped_column(JSON, default=dict)
@@ -222,3 +226,19 @@ class Report(Base):
     email_status: Mapped[str | None] = mapped_column(String(40))
     file_path: Mapped[str | None] = mapped_column(String(300))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ReviewItem(Base):
+    """Human review queue: failed eval cases, weak real conversations, judge audits."""
+    __tablename__ = "review_items"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[str] = mapped_column(String(20))          # eval | conversation | judge_audit
+    eval_run_id: Mapped[int | None] = mapped_column(ForeignKey("eval_runs.id", ondelete="CASCADE"))
+    conversation_id: Mapped[int | None] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"))
+    reason: Mapped[str] = mapped_column(Text)
+    details_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    label: Mapped[str | None] = mapped_column(String(30))    # e.g. prompt_issue, kb_gap, tool_bug, judge_wrong, ok, agree, disagree
+    note: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="open")   # open | labelled | fixed
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    labelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

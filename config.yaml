@@ -85,6 +85,7 @@ llm:
   pricing_per_million:
     gpt-4o-mini: {input: 0.15, output: 0.60}
     llama-3.3-70b-versatile: {input: 0.59, output: 0.79}
+    gpt-4o: {input: 2.50, output: 10.00}
     text-embedding-3-small: {input: 0.02, output: 0.0}
 
 embeddings:
@@ -99,3 +100,13 @@ memory:
 
 reports:
   daily_hour_ist: 21
+
+evals:
+  # The simulated customer and the judge are fixed, whichever model is under test.
+  simulator: {provider: openai, model: gpt-4o-mini}
+  judge: {provider: openai, model: gpt-4o}
+  max_turns: 8
+  # A scenario passes when every hard check passes and the judge scores are at least this.
+  min_judge_score: 3
+  # Real conversations with a judge customer-experience score at or below this go to the review queue.
+  review_cx_at_most: 2

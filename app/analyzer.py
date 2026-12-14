@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app import clock, settings
 from app.leads import advance_status, escalate
 from app.llm import LLMUnavailable, Router
-from app.models import Conversation, Followup, Lead, Message, Payment, Trial, utcnow
+from app.models import Conversation, Escalation, Followup, Lead, Message, Payment, ReviewItem, Trial, utcnow
 
 OBJECTIONS = ["price", "timing", "location", "competitor", "past_failure", "discount",
               "family_approval", "time_availability", "health", "other"]
@@ -97,6 +97,24 @@ def schedule_first_followup(session: Session, lead: Lead, reason: str) -> Follow
     return fu
 
 
+REVIEW_ESCALATIONS = ("price could not be verified", "customer upset", "model unavailable")
+
+
+def _queue_for_review(session: Session, conv: Conversation) -> None:
+    """Weak conversations go to the human review queue (improvement loop)."""
+    reasons = []
+    if conv.sentiment == "negative":
+        reasons.append("negative sentiment")
+    for (reason,) in session.execute(select(Escalation.reason).where(Escalation.conversation_id == conv.id)):
+        reasons += [r for r in REVIEW_ESCALATIONS if r in reason]
+    if session.scalar(select(func.count()).select_from(Message).where(
+            Message.conversation_id == conv.id, Message.role == "system", Message.content.like("price check failed%"))):
+        reasons.append("price check fired")
+    if reasons:
+        session.add(ReviewItem(source="conversation", conversation_id=conv.id, reason="; ".join(dict.fromkeys(reasons)),
+                               details_json={"lead_id": conv.lead_id, "summary": conv.summary}))
+
+
 def analyze(session: Session, router: Router, conv_id: int) -> dict:
     conv = session.get(Conversation, conv_id)
     lead = session.get(Lead, conv.lead_id)
@@ -141,6 +159,8 @@ def analyze(session: Session, router: Router, conv_id: int) -> dict:
         lead.profile_json = {**profile, "lost_reason": "not interested"}
     if conv.next_action == "human":
         escalate(session, lead, conv.id, "analyzer recommends a human follow-up")
+
+    _queue_for_review(session, conv)
 
     scheduled = None
     if disposition not in ("converted", "opted_out", "not_interested") and conv.next_action != "none":

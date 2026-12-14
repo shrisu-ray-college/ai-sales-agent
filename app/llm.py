@@ -61,13 +61,17 @@ def _cost(model: str, tokens_in: int, tokens_out: int) -> float:
 
 
 class Router:
+    def __init__(self, primary: dict | None = None, fallback: dict | None = None):
+        """By default the models come from config.yaml; evals pass explicit ones."""
+        self.primary, self.fallback = primary, fallback
+
     def chat(self, session: Session, messages: list[dict], *, purpose: str,
              conversation_id: int | None = None, tools: list[dict] | None = None,
              json_mode: bool = False, tool_choice: str | None = None) -> LLMResult:
         cfg = settings.config()["llm"]
-        targets = [("primary", cfg["primary"], 1 + cfg["max_retries"]),
-                   ("fallback", cfg["fallback"], 1)]
-        last_error = "no model configured"
+        targets = [("primary", self.primary or cfg["primary"], 1 + cfg["max_retries"]),
+                   ("fallback", self.fallback or cfg["fallback"], 1)]
+        last_error, errors = "no model configured", []
         for role, target, attempts in targets:
             for attempt in range(attempts):
                 try:
@@ -78,6 +82,7 @@ class Router:
                     return result
                 except Exception as exc:  # noqa: BLE001 - any provider error triggers retry/fallback
                     last_error = f"{type(exc).__name__}: {exc}"
+                    errors.append(f"{target['model']}: {last_error}")
                     session.add(LLMCall(
                         conversation_id=conversation_id, purpose=purpose, model=target["model"],
                         ok=False, error=last_error[:2000],
@@ -88,7 +93,7 @@ class Router:
                         time.sleep(0.5 * 2 ** attempt)
                     elif simulated:
                         break
-        raise LLMUnavailable(last_error)
+        raise LLMUnavailable("; ".join(dict.fromkeys(errors)) or last_error)
 
     def _call(self, session, target, messages, purpose, conversation_id, tools, json_mode, tool_choice) -> LLMResult:
         from openai import OpenAI

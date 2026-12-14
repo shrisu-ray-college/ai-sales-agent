@@ -123,6 +123,8 @@ def _generate(ctx: tools.TurnContext, router: Router, system: str, meta: dict) -
         if not bad:
             return reply
         ctx.events.append(f"price check failed: {bad}")
+        ctx.session.add(Message(conversation_id=ctx.conversation.id, role="system",
+                                content=f"price check failed: {bad} in draft: {reply[:300]}"))
         if attempt == 0:
             messages.append({"role": "assistant", "content": reply})
             messages.append({"role": "system", "content": (
