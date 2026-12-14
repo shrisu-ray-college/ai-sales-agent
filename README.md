@@ -6,7 +6,7 @@ A sales agent that answers membership leads 24×7, qualifies them, recommends a 
 
 ## Why AI here
 
-_TODO (Srishu): three sentences in your own words._
+_TODO (Shrisu): three sentences in your own words._
 
 ## Conversion
 
