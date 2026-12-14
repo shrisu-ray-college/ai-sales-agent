@@ -47,6 +47,10 @@ docker compose exec app python seed.py
 | Model router, retries, fallback, `llm_calls` logging | `app/llm.py` |
 | Price checker, PII scrub | `app/guardrails.py` |
 | Lead score | `app/scoring.py` |
+| Post-conversation analysis | `app/analyzer.py` |
+| Follow-up timing, stop rules, message writing | `app/followups.py` (timing numbers in `config.yaml` → `followups`) |
+| Outbound channels, opt-out gate, outbox | `app/channels.py` |
+| Demo clock (fast-forward) | `app/clock.py` |
 | Decisions | `docs/DECISIONS.md` |
 
 ## API
@@ -55,9 +59,23 @@ docker compose exec app python seed.py
 |---|---|
 | `GET /` | Chat UI: pick a lead, chat as the customer, see model/tools/events per reply |
 | `POST /chat` `{lead_id, message}` | One customer message in, agent reply out |
-| `POST /chat/{lead_id}/end` | End the open conversation |
+| `POST /chat/{lead_id}/end` | End the open conversation and analyse it (summary, disposition, first follow-up) |
 | `GET /leads`, `GET /leads/{id}`, `POST /leads` | Leads with profile and transcripts |
 | `GET /conversations/{id}/trace` | Every message, tool call and model call for one conversation |
 | `GET/POST /pay/{token}` | Simulated payment page; paying marks the lead converted |
 | `POST /admin/failure` `{primary_down}` | Simulate a primary model outage |
+| `POST /admin/fast-forward` `{hours}` | Move the clock forward and run the follow-up worker |
+| `POST /admin/run-followups` | Run the follow-up worker now |
+| `GET /outbox` | Every outbound message, including ones the opt-out gate blocked |
+| `POST /admin/reset` | Drop all data and reseed the demo |
 | `POST /admin/reload` | Re-read `config.yaml` and `products.yaml` |
+
+## Follow-ups
+
+1. When a conversation ends (button, 30 minutes idle, or the lead returns after 6 hours) it is analysed: summary, disposition, intent, sentiment, objections, recommended plan, next action. Facts from the database (paid, trial booked, opted out) override the model.
+2. If the lead still needs a nudge, attempt 1 is scheduled 24 hours after their last message. Attempt 2 follows 48 hours later, attempt 3 another 96 hours later (24h / 72h / 7 days in total). If attempt 3 goes unanswered for 72 hours the lead is marked lost (no response).
+3. Each attempt goes on the lead's preferred channel if they consented to it, else the channel they last used, else any consented channel. The message refers to the last summary, the open objection and the recommended plan, never states a price, and always ends with "Reply STOP".
+4. Follow-ups stop when the lead replies, converts, is marked lost, or opts out. Opt-out cancels everything pending, and the send gate in `channels.py` blocks any message to an opted-out lead whatever code path tries to send it.
+5. High-score leads (70+) that ignore the first follow-up go to the human queue.
+
+Messages are simulated and shown in the outbox. Set `SMTP_*` and `TEST_INBOX` in `.env` to have email follow-ups actually delivered, only ever to `TEST_INBOX`.

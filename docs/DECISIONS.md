@@ -66,3 +66,21 @@ Trade-off: occasional regeneration when the agent repeats a customer's budget.
 Context: these must work even if the model is down or misreads the message.
 Decision: phrase lists in `config.yaml`; a match triggers the action and a fixed reply without a model call. The model can still call `opt_out` / `escalate` for subtler phrasing.
 Trade-off: phrase lists need maintenance; rare false positives.
+
+### D-14: A shifted app clock for "fast-forward time"
+Context: follow-ups are 1 to 7 days apart; the demo has 15 minutes.
+Options: rewrite timestamps in the database; mock time in the worker only; one app-wide clock with an offset.
+Decision: every timestamp comes from `clock.now()`, which adds a saved offset. Fast-forward moves the offset and runs the worker.
+Trade-off: data created while fast-forwarded carries future timestamps; the demo reset clears them.
+
+### D-15: Real email only to a test inbox
+Context: the brief forbids messaging real people, but showing a delivered email is convincing.
+Decision: email is delivered only when SMTP is configured, and the recipient is always `TEST_INBOX`, never the lead's address. Every other channel is simulated through the outbox.
+
+### D-16: Database facts override the analyzer
+Context: the model can misjudge an outcome ("not interested" when a trial was booked).
+Decision: paid, opted out, trial booked and payment link sent are read from the database and set the disposition; the model fills in the soft fields (summary, intent, objections, next action).
+
+### D-17: Follow-up timing counts from the lead's last message
+Context: "1st after 24h, 2nd after 72h, 3rd after 7 days".
+Decision: attempt N is due delays_hours[N-1] after the lead's last message, so the gaps between attempts are 24h, 48h and 96h. A reply resets the chain.

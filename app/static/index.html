@@ -31,6 +31,9 @@
   form.send { display:flex; gap:8px; padding:12px 16px; border-top:1px solid var(--line); background:var(--card); }
   form.send input { flex:1; }
   .empty { color:var(--muted); margin:auto; }
+  .fu { border-left:3px solid var(--line); padding:4px 8px; margin:6px 0; white-space:pre-wrap; }
+  .fu.sent { border-color:#2e7d32; } .fu.pending { border-color:#f9a825; } .fu.cancelled, .fu.blocked { border-color:#b3261e; }
+  .fu small { color:var(--muted); display:block; }
   @media (max-width: 760px) { main { grid-template-columns: 1fr; height:auto; } aside { border-right:0; border-bottom:1px solid var(--line); } #log { min-height:55vh; } .msg { max-width:88%; } }
 </style>
 </head>
@@ -41,6 +44,9 @@
   <button id="end" title="End this conversation; the next message starts a new one">End conversation</button>
   <a id="trace" href="#" target="_blank">Trace</a>
   <label class="toggle"><input type="checkbox" id="fail"> Simulate primary model failure</label>
+  <button id="ff" title="Move the clock forward 24 hours and run the follow-up worker">Fast-forward 24h</button>
+  <span id="clock" class="pill"></span>
+  <button id="reset" title="Drop all data and reseed the demo">Reset demo</button>
 </header>
 <main>
   <aside id="profile"></aside>
@@ -86,7 +92,14 @@ async function loadLeads() {
 }
 
 function renderProfile(lead) {
-  const past = lead.conversations.filter(c => c.summary).map(c => `<p>${esc(c.summary)}</p>`).join("") || "<p>None</p>";
+  const past = lead.conversations.filter(c => c.summary).map(c =>
+    `<p>${esc(c.summary)}${c.disposition ? `<br><span class="pill">${esc(c.disposition)}</span>` : ""}${(c.objections || []).map(o => `<span class="pill">${esc(o)}</span>`).join("")}</p>`).join("") || "<p>None</p>";
+  const when = (iso) => iso ? new Date(iso).toLocaleString([], {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "";
+  const fus = lead.followups.map(f => `<div class="fu ${f.status}">#${f.attempt} ${esc(f.status)} · ${esc(f.channel)}
+    <small>${f.status === "pending" ? "due " + when(f.due_at) : f.sent_at ? "sent " + when(f.sent_at) : ""}${f.stopped ? " · " + esc(f.stopped) : ""}</small>
+    <small>${esc(f.reason)}</small></div>`).join("") || "<p>None</p>";
+  const sent = lead.outbox.map(o => `<div class="fu ${o.status === "blocked" ? "blocked" : "sent"}"><small>${when(o.at)} · ${esc(o.channel)} → ${esc(o.to)} · ${esc(o.status)}</small>
+    ${o.subject ? `<b>${esc(o.subject)}</b><br>` : ""}${esc(o.body)}</div>`).join("") || "<p>None</p>";
   const prof = Object.entries(lead.profile).map(([k, v]) => `<span>${esc(k)}</span><span>${esc(Array.isArray(v) ? v.join(", ") : v)}</span>`).join("");
   $("profile").innerHTML = `
     <h2>Lead</h2>
@@ -96,7 +109,9 @@ function renderProfile(lead) {
     <span>Consent</span><span>${lead.consent_channels.map(c => `<span class="pill">${esc(c)}</span>`).join("")}</span>
     <span>Opted out</span><span>${lead.opted_out ? "yes" : "no"}</span></div>
     <h2>Profile</h2><div class="kv">${prof || "<span>Nothing yet</span>"}</div>
-    <h2>Past conversations</h2>${past}`;
+    <h2>Past conversations</h2>${past}
+    <h2>Follow-ups</h2>${fus}
+    <h2>Messages sent</h2>${sent}`;
 }
 
 async function loadLead() {
@@ -137,7 +152,30 @@ $("send").onsubmit = async (e) => {
 };
 
 $("lead").onchange = loadLead;
-$("end").onclick = async () => { await api(`/chat/${$("lead").value}/end`, { method: "POST" }); await loadLead(); };
+$("end").onclick = async () => {
+  const r = await api(`/chat/${$("lead").value}/end`, { method: "POST" });
+  await loadLead();
+  if (r.ended_conversation_id) meta(`Conversation ${r.ended_conversation_id} ended → ${r.disposition}${r.followup_due ? " · follow-up due " + new Date(r.followup_due).toLocaleString() : ""}`);
+};
+async function showClock() {
+  const c = await api("/admin/clock");
+  $("clock").textContent = c.clock_offset_hours ? `simulated time +${Math.round(c.clock_offset_hours)}h` : "real time";
+}
+$("ff").onclick = async () => {
+  $("ff").disabled = true;
+  try {
+    const r = await api("/admin/fast-forward", { method: "POST", body: JSON.stringify({ hours: 24 }) });
+    await loadLead();
+    meta(`Fast-forwarded to +${Math.round(r.clock_offset_hours)}h. ` + (r.log.length ? r.log.join(" | ") : "Nothing was due."));
+  } finally { $("ff").disabled = false; showClock(); }
+};
+$("reset").onclick = async () => {
+  if (!confirm("Drop all data and reseed the demo?")) return;
+  await api("/admin/reset", { method: "POST" });
+  $("fail").checked = false;
+  await loadLeads(); showClock();
+};
+showClock();
 $("fail").onchange = () => api("/admin/failure", { method: "POST", body: JSON.stringify({ primary_down: $("fail").checked }) });
 api("/admin/failure").then(f => $("fail").checked = f.primary_down);
 loadLeads();
