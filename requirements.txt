@@ -13,3 +13,4 @@ apscheduler==3.10.4
 markdown==3.7
 streamlit==1.40.2
 altair==5.5.0
+python-multipart==0.0.20

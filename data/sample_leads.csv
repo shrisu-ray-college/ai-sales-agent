@@ -1,0 +1,8 @@
+name,email,phone,city,source,segment,consent_email,consent_whatsapp,consent_sms,preferred_channel,goal,budget_inr_per_month,preferred_time
+Asha Verma,asha.verma@example.com,+91 90000 70001,Pune,instagram_ad,beginner,yes,yes,no,whatsapp,weight loss,2500,early morning
+Rahul Menon,rahul.menon@example.com,+91 90000 70002,Bengaluru,google_ad,regular,yes,no,no,email,muscle gain,3000,evening
+Farah Khan,farah.khan@example.com,,Mumbai,website_form,wfh,yes,no,no,email,stay active while working from home,1000,
+Dev Patel,,+91 90000 70004,Hyderabad,referral,lapsed,no,yes,yes,whatsapp,get back in shape,,
+Nitya Rao,nitya.rao@example.com,+91 90000 70005,Chennai,corporate_tieup,,yes,yes,no,whatsapp,,,
+No Contact,,,Delhi,website_form,beginner,no,no,no,,,,
+Asha Verma,asha.verma@example.com,+91 90000 70001,Pune,instagram_ad,beginner,yes,yes,no,whatsapp,weight loss,2500,early morning
