@@ -14,6 +14,8 @@ Environment:
   SERVICE_PREFIX      default: sales-agent-<github owner>  (onrender.com names must be unique)
   RENDER_REGION       default singapore;  NEON_REGION default aws-ap-southeast-1
   RENDER_OWNER_EMAIL  pick a Render workspace by owner email when there are several
+  RENDER_OWNER_ID     skip the owners lookup (usr-… or tea-… id, shown in the Render dashboard URL)
+  NEON_PROJECT_NAME   Neon project to use or create; default: SERVICE_PREFIX
   WAIT_MINUTES        how long to wait for the first deploy to go live (default 20; 0 = don't wait)
 """
 import json
@@ -165,7 +167,8 @@ def main():
     region = env("RENDER_REGION", "singapore")
     password = env("DEMO_PASSWORD", required=True)
 
-    database_url = env("DATABASE_URL") or neon_database_url(env("NEON_API_KEY", required=True), prefix, env("NEON_REGION", "aws-ap-southeast-1"))
+    database_url = env("DATABASE_URL") or neon_database_url(env("NEON_API_KEY", required=True), env("NEON_PROJECT_NAME", prefix),
+                                                            env("NEON_REGION", "aws-ap-southeast-1"))
     common = {"DATABASE_URL": database_url, "DEMO_PASSWORD": password,
               "OPENAI_API_KEY": env("OPENAI_API_KEY", ""), "GROQ_API_KEY": env("GROQ_API_KEY", ""), "PYTHONUNBUFFERED": "1"}
     services = [
@@ -173,8 +176,8 @@ def main():
         (f"{prefix}-dashboard", {**common, "APP_ROLE": "dashboard", "SCHEDULER_ENABLED": "0"}, "/_stcore/health"),
     ]
 
-    owner = render_owner(render_key, env("RENDER_OWNER_EMAIL"))
-    print(f"Render: workspace {owner.get('name') or owner.get('email')} ({owner['id']}), repo {repo} @ {branch}")
+    owner = {"id": env("RENDER_OWNER_ID")} if env("RENDER_OWNER_ID") else render_owner(render_key, env("RENDER_OWNER_EMAIL"))
+    print(f"Render: workspace {owner.get('name') or owner.get('email') or owner['id']} ({owner['id']}), repo {repo} @ {branch}")
     urls = {}
     deploys = []
     for name, vars_, health in services:

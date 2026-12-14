@@ -131,9 +131,11 @@ def test_second_run_updates_in_place_and_reuses_the_database(fake):
 def test_falls_back_to_env_field_and_accepts_external_database(fake):
     base, st = fake
     st["reject_runtime"] = True
-    r = run(base, {"DATABASE_URL": "postgresql://x:y@db.example/sales", "SERVICE_PREFIX": "demo"})
+    r = run(base, {"DATABASE_URL": "postgresql://x:y@db.example/sales", "SERVICE_PREFIX": "demo", "RENDER_OWNER_ID": "tea-given"})
     assert r.returncode == 0, r.stderr
+    assert not any(p.startswith("/v1/owners") for m, p, *_ in st["log"])    # owner id given, no lookup
     creates = [b[0] for m, p, *b in st["log"] if m == "POST" and p == "/v1/services"]
+    assert all(c["ownerId"] == "tea-given" for c in creates)
     assert [c["name"] for c in creates if "runtime" not in c["serviceDetails"]] == ["demo-api", "demo-dashboard"]
     assert all(c["serviceDetails"].get("env") == "docker" for c in creates if "runtime" not in c["serviceDetails"])
     assert not any(p.startswith("/api/v2") for m, p, *_ in st["log"])      # Neon untouched
