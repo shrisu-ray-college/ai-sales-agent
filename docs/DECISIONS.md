@@ -105,3 +105,20 @@ Decision: `seed.py --history` creates funnel data only, flagged `_history`, and 
 ### D-22: The dashboard reads the database directly
 Context: Streamlit could call the API or read the DB.
 Decision: direct reads through `app/metrics.py`, no extra API layer. Actions that change shared state in the API process (clock, failure toggle) stay in the chat UI; the dashboard only resolves escalations and generates reports.
+
+### D-23: Evals run the real agent against a fresh database
+Context: evals must test what ships, and must not pollute demo data.
+Decision: the runner calls the same `agent.handle_message` with the same prompt, tools and guardrails, against a new SQLite database per run. Only results go to the main database.
+
+### D-24: A scenario passes on hard checks AND the judge
+Context: a judge alone can be lenient or wrong; hard checks alone miss tone and objection handling.
+Decision: prices, tool use, escalation, opt-out and failure recovery are checked in code; the judge covers soft qualities, and both must pass. Humans audit judge scores from the dashboard.
+
+### D-25: Fixed simulator and a stronger judge
+Context: comparing models or prompt versions needs everything else held constant.
+Decision: the simulated customer (GPT-4o-mini) and judge (GPT-4o) do not change with the model under test. The judge is stronger than the agent model.
+Trade-off: the judge is the most expensive call in a run; runs are on demand, not on every commit.
+
+### D-26: One review queue for eval failures and real conversations
+Context: the improvement loop needs one place where problems are labelled and tracked to a fix.
+Decision: `review_items` holds failed eval cases, weak real conversations (rules in the analyzer, plus `evals.review_real`) and judge audits; the dashboard labels them by cause.

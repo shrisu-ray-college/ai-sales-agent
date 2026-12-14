@@ -56,6 +56,8 @@ docker compose exec app python seed.py
 | Metrics (one place, used by dashboard and report) | `app/metrics.py` |
 | Daily report | `app/report.py` (schedule hour in `config.yaml` → `reports`) |
 | Dashboard | `dashboard.py` |
+| Eval scenarios (persona cards) | `evals/personas/*.yaml` |
+| Eval runner, checks, judge | `evals/run.py`, `evals/checks.py`, `evals/judge.py` |
 | Decisions | `docs/DECISIONS.md` |
 
 ## API
@@ -107,3 +109,11 @@ The daily report runs at 21:00 IST (and on the dashboard button or `POST /admin/
 Funnel stages count the furthest stage a lead *reached* (from messages, payment links, trials and payments), so a lead who booked a trial and later went cold still counts at the trial stage.
 
 `python seed.py --history` adds 120 leads of generated history so the dashboard has something to show before real traffic. Those leads are flagged and the dashboard says how many there are; no model calls are generated, so cost and latency figures stay measured.
+
+## Evaluation
+
+`python -m evals.run` plays simulated customers (persona cards in `evals/personas/`) against the real agent, then scores each chat:
+- **Hard checks:** prices, tools called, escalation, opt-out, qualification and failure recovery.
+- **A stronger judge model:** objection handling, unsupported claims and customer experience.
+
+Failed scenarios and weak real conversations land in the dashboard's review queue for labelling, and `python -m evals.compare` shows before/after. Details: [docs/EVALUATION.md](docs/EVALUATION.md). Model choices and the primary-vs-fallback benchmark: [docs/MODELS.md](docs/MODELS.md).

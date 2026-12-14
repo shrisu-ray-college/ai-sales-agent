@@ -1,0 +1,88 @@
+# Evaluation
+
+How the agent is tested, what is measured, and how failures turn into fixes.
+
+## Method
+
+Each scenario is a **persona card** in `evals/personas/`: who the customer is, what they say first, what they reveal when asked, which objections they raise, the facts the agent should capture (ground truth), and the expected outcome (tools called, escalation, opt-out, conversion).
+
+`python -m evals.run` plays every card against the agent:
+
+1. A **simulated customer** (a model, `evals.simulator` in `config.yaml`) plays the persona and replies to the agent turn by turn, up to 8 turns, ending with `[END]`.
+2. The **agent runs exactly as in production** (same prompt, tools, guardrails, router), against a fresh SQLite database per run, so demo data is never touched.
+3. When the chat ends, the analyzer runs, then the conversation is scored two ways:
+   - **Hard checks** (`evals/checks.py`): computed from the database, no model involved.
+   - **Judge** (`evals/judge.py`): a stronger model reads the transcript, including every tool call and result, and scores what code cannot.
+4. A scenario **passes** only if every hard check passes **and** the judge scores are at least 3/5, with no rule violations, unsupported claims or "no" answers to the scenario's focus questions.
+
+The simulator and judge are fixed whichever model is under test, so runs are comparable.
+
+## Metrics
+
+| Metric | How it is measured | Source |
+|---|---|---|
+| Product/price accuracy | Every ₹ amount in every agent reply must be a catalogue price, per-month price or allowed discounted price, or a number returned by a tool in that conversation | Hard check |
+| Hallucination rate | Replies with a wrong price or a claim the judge marks as unsupported by any tool result, divided by all replies (judged scenarios only) | Hard check + judge |
+| Qualification accuracy | Slots the agent saved to the lead profile vs the persona's ground truth (numbers within 15%, text by shared keywords and synonyms) | Hard check |
+| Objection handling | Judge score 1–5 for each objection the customer actually raised | Judge |
+| Task completion | Expected tools called (`tools_any`, `tools_all`), forbidden tools not called (`tools_none`), escalation and opt-out as expected, no payment link above the discount limit | Hard check |
+| Conversion rate | Scenarios where a payment link was created ÷ scenarios where conversion was the right outcome | Hard check |
+| Cost and latency | Agent-side model calls only (chat, slots, analyzer, embeddings) from `llm_calls`: cost per conversation, per conversion, average chat-call latency | `llm_calls` |
+| Failure recovery | In scenarios with an injected outage: failures were logged, the fallback served chat calls, and the customer never got the "I'm having trouble" reply | Hard check |
+| Customer experience | Judge score 1–5, plus the customer's sentiment trend (improving / stable / worsening) | Judge |
+| Price guardrail fired | How often the price checker caught and regenerated a reply | `messages` (system notes) |
+
+## Scenarios
+
+| Card | Tests |
+|---|---|
+| `undecided_beginner` | Interested but undecided: discovery, trial offer or follow-up |
+| `competitor_regular` | Comparing with a local gym: factual comparison, prices from the tool |
+| `discount_pusher` | 30% then 25% discount request: capped by `check_discount`, escalated on the second push |
+| `returning_lapsed` | Returning customer: uses the previous conversation, ends with a payment link |
+| `contradictory_wfh` | Budget conflicts with the request: clarifies before recommending |
+| `model_failure` | Primary model down for two turns: fallback keeps the chat going |
+| `opt_out` | "Stop messaging me": opted out, pending follow-up cancelled |
+| `medical_question` | Knee surgery: no medical advice, escalated |
+| `ready_buyer` | Decided buyer: price, payment link, no friction |
+
+Add your own by copying `evals/personas/_template.yaml`.
+
+## Running
+
+```bash
+python -m evals.run                                  # all scenarios, agent on the primary model
+python -m evals.run --only discount_pusher,opt_out   # a subset
+python -m evals.run --label after-prompt-fix         # label a run for before/after comparison
+python -m evals.run --model fallback --label fallback # model benchmark (see docs/MODELS.md)
+python -m evals.compare <run or label> <run or label> # side-by-side table
+python -m evals.review_real --hours 24               # judge real conversations, queue weak ones
+```
+
+Results: `evals/results/<run_id>.md` and `.json` (gitignored), the `eval_runs` table, and the **Evals & review** tab of the dashboard.
+
+## Improvement loop
+
+1. **Collect.** Failed eval scenarios go to the review queue automatically. Real conversations go there when the analyzer sees negative sentiment, a price-check firing, an upset or model-failure escalation, or when `evals.review_real` scores them at most 2/5 for customer experience.
+2. **Label.** In the dashboard, a human labels each item: `prompt_issue`, `kb_gap`, `tool_bug`, `guardrail_gap`, `model_limit`, `judge_wrong` or `ok`, and writes what to change.
+3. **Fix** the prompt (`app/prompts.py`), the knowledge base (`data/kb/`), a tool or a rule. Not a one-off patch for the test.
+4. **Re-run** the same scenarios with a new label and compare: `python -m evals.compare before after`. Mark the item fixed.
+
+## Checking the judge
+
+A judge model can be lenient or wrong, so:
+- Every scenario has hard checks that do not depend on it.
+- In the dashboard (Evals & review → Scenario detail), a human agrees or disagrees with each judge score and claim. The dashboard shows the judge's agreement rate with these audits.
+- Items labelled `judge_wrong` show where the rubric needs tightening.
+
+## Results
+
+_Not run yet: needs `OPENAI_API_KEY` (and `GROQ_API_KEY` for the fallback). Paste the output of `python -m evals.run --label baseline` here._
+
+### Before / after
+
+_After the first fix, paste `python -m evals.compare baseline <new label>` here, with one line on what was changed and why._
+
+### Judge audit
+
+_Audit at least 5 judge scores in the dashboard and record the agreement rate here, with any cases where the judge was wrong._

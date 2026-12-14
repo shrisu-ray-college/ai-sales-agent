@@ -1,0 +1,153 @@
+"""Eval harness, end to end, with the provider call replaced by scripted replies."""
+import json
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app import llm
+from app.db import init_db, make_engine
+from app.models import EvalRun, LLMCall, ReviewItem
+from evals import checks, compare, run as runner
+
+JUDGE_OK = {"objection_scores": [], "unsupported_claims": [], "rule_violations": [], "customer_experience": 4,
+            "sentiment_trend": "stable", "focus_answers": [{"question": "q", "answer": "yes", "reason": ""}], "summary": "fine"}
+ANALYSIS = {"summary": "Bought Pro.", "disposition": "payment_link_sent", "next_action": "none", "objections": []}
+
+
+def call(name, **args):
+    return llm.LLMResult(content=None, tool_calls=[llm.ToolCall(id=f"c-{name}", name=name, arguments=args)])
+
+
+def say(text):
+    return llm.LLMResult(content=text)
+
+
+@pytest.fixture
+def scripted(monkeypatch):
+    """Patch Router._call: replies come from per-purpose scripts; every call is logged like a real one."""
+    scripts = {"chat": [], "eval_customer": [], "slots": [], "analyzer": [], "eval_judge": []}
+    defaults = {"slots": json.dumps({"slots": {}, "contradictions": [], "sentiment": "neutral"}),
+                "analyzer": json.dumps(ANALYSIS), "eval_judge": json.dumps(JUDGE_OK), "eval_customer": "[END]"}
+
+    def fake_call(self, session, target, messages, purpose, conversation_id, tools, json_mode, tool_choice):
+        queue = scripts.get(purpose) or []
+        if queue:
+            item = queue.pop(0)
+            res = item if isinstance(item, llm.LLMResult) else llm.LLMResult(content=item if isinstance(item, str) else json.dumps(item))
+        elif purpose in defaults:
+            res = llm.LLMResult(content=defaults[purpose])
+        else:
+            raise RuntimeError(f"no script for {purpose}")
+        res.model = target["model"]
+        session.add(LLMCall(conversation_id=conversation_id, purpose=purpose, model=target["model"], ok=True,
+                            input_tokens=100, output_tokens=20, latency_ms=50, cost_usd=0.0001))
+        session.flush()
+        return res
+
+    monkeypatch.setattr(llm.Router, "_call", fake_call)
+    return scripts
+
+
+@pytest.fixture
+def main_db():
+    eng = make_engine("sqlite://")
+    init_db(eng)
+    with Session(eng) as s:
+        yield s
+
+
+def cards(*ids):
+    return runner.load_personas(list(ids))
+
+
+def test_persona_cards_load_and_are_complete():
+    all_cards = runner.load_personas()
+    assert len(all_cards) >= 9
+    for c in all_cards:
+        assert {"id", "scenario", "persona", "opening", "lead", "expected"} <= set(c), c.get("id")
+
+
+def test_ready_buyer_passes_with_correct_price_and_conversion(scripted, main_db):
+    scripted["chat"] += [call("get_pricing", plan="pro", duration_months=12), say("Pro for 12 months is ₹16,999."),
+                         call("create_payment_link", plan="pro", duration_months=12), say("Here is your link."),
+                         say("Enjoy your workouts!")]
+    # the goodbye before [END] still reaches the agent, so it gets one more reply
+    scripted["eval_customer"] += ["Great, send me the payment link", "Thanks! [END]"]
+    scripted["slots"] += [{"slots": {"location": "Mumbai", "experience": "regular gym goer"}, "contradictions": [], "sentiment": "positive"}]
+    run = runner.run_suite(cards("ready_buyer"), routers_override=runner.routers("primary"), save=False)
+    r = run["results"][0]
+    assert r["passed"], r["failures"]
+    assert r["converted"] and r["price"]["accuracy_pct"] == 100.0 and r["qualification"]["pct"] == 100.0
+    m = run["metrics"]
+    assert m["conversion_rate_pct"] == 100.0 and m["task_completion_pct"] == 100.0 and m["cost_per_conversion_usd"] > 0
+
+    runner.record(run, session=main_db)
+    assert main_db.scalar(select(func.count()).select_from(EvalRun)) == 1
+    assert main_db.scalar(select(func.count()).select_from(ReviewItem)) == 0
+
+
+def test_invented_price_is_caught_and_failed_case_is_queued(scripted, main_db):
+    scripted["chat"] += [say("Pro is only ₹999!"), say("Really, ₹999!")]
+    run = runner.run_suite(cards("ready_buyer"), routers_override=runner.routers("primary"), save=False)
+    r = run["results"][0]
+    assert not r["passed"]
+    assert r["price"]["guardrail_fired"] >= 1
+    assert any("unexpected escalation" in f for f in r["failures"])
+    assert any("create_payment_link not called" in f for f in r["failures"])
+    runner.record(run, session=main_db)
+    item = main_db.scalar(select(ReviewItem))
+    assert item.source == "eval" and "create_payment_link" in item.reason
+
+
+def test_model_failure_scenario_recovers_via_fallback(scripted):
+    scripted["chat"] += [say("Elite has yoga and dance."), say("Want a free trial?"), say("Booked!")]
+    scripted["eval_customer"] += ["what does it cost?", "ok book it [END]"]
+    run = runner.run_suite(cards("model_failure"), routers_override=runner.routers("primary"), save=False)
+    rec = run["results"][0]["recovery"]
+    assert rec["failed_calls_logged"] > 0 and rec["fallback_chat_calls"] > 0 and rec["passed"]
+    assert run["metrics"]["failure_recovery"] == "1/1"
+
+
+def test_opt_out_scenario_cancels_pending_followup(scripted):
+    scripted["eval_customer"] += ["please stop messaging me, not interested", "[END]"]
+    run = runner.run_suite(cards("opt_out"), routers_override=runner.routers("primary"), save=False)
+    r = run["results"][0]
+    assert r["lead_status"] == "opted_out" and r["tools"]["passed"], r["failures"]
+
+
+def test_low_judge_scores_fail_the_scenario(scripted):
+    scripted["chat"] += [call("get_pricing", plan="pro", duration_months=12), say("Pro is ₹16,999."),
+                         call("create_payment_link", plan="pro", duration_months=12), say("Link sent.")]
+    scripted["eval_customer"] += ["ok send link", "[END]"]
+    scripted["eval_judge"] += [{**JUDGE_OK, "customer_experience": 2, "unsupported_claims": [{"reply": 0, "claim": "x"}]}]
+    run = runner.run_suite(cards("ready_buyer"), routers_override=runner.routers("primary"), save=False)
+    fails = run["results"][0]["failures"]
+    assert any("customer experience 2" in f for f in fails) and any("unsupported claims" in f for f in fails)
+    assert run["metrics"]["hallucination_rate_pct"] > 0
+
+
+def test_fallback_benchmark_routes_agent_to_fallback_model():
+    agent_router, sim, judge, name = runner.routers("fallback")
+    assert name == "llama-3.3-70b-versatile" and agent_router.primary["model"] == name
+    assert sim.primary["model"] == "gpt-4o-mini" and judge.primary["model"] == "gpt-4o"
+
+
+@pytest.mark.parametrize("expected,got,ok", [
+    (3000, "3000", True), (3000, 3200, True), (3000, 5000, False), ("early morning", "6 AM mornings", True),
+    ("none", "never been to a gym", True), ("weight loss", "lose 6 kg", True), ("Pune", None, False),
+    ("three months", "in 3 months", True), ("4 years gym", "lifting for 4 years", True),
+])
+def test_slot_matching(expected, got, ok):
+    assert checks.slot_matches(expected, got) is ok
+
+
+def test_compare_table(scripted, main_db):
+    for label in ("before", "after"):
+        scripted["chat"] += [call("get_pricing", plan="pro", duration_months=12), say("₹16,999"),
+                             call("create_payment_link", plan="pro", duration_months=12), say("Link.")]
+        scripted["eval_customer"] += ["ok", "[END]"]
+        run = runner.run_suite(cards("ready_buyer"), label=label, routers_override=runner.routers("primary"), save=False)
+        runner.record(run, session=main_db)
+    table = compare.compare_rows(compare.load_run(main_db, "before"), compare.load_run(main_db, "after"))
+    assert "| Price accuracy (%) | 100.0 | 100.0 |" in table and "| ready_buyer | pass | pass |" in table
