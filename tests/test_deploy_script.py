@@ -40,6 +40,10 @@ class Fake(BaseHTTPRequestHandler):
             return self._send(200, [{"service": svc}] if svc else [])
         if "/deploys/" in p:
             return self._send(200, {"id": p.rsplit("/", 1)[1], "status": "live"})
+        if "/env-vars" in p:
+            sid = p.split("/services/")[1].split("/")[0]
+            vars_ = st.get("env", {}).get(sid, {})
+            return self._send(200, [{"envVar": {"key": k, "value": v}, "cursor": k} for k, v in vars_.items()])
         if p.startswith("/api/v2/projects?"):
             return self._send(200, {"projects": st["projects"]})
         if p.endswith("/branches"):
@@ -62,13 +66,18 @@ class Fake(BaseHTTPRequestHandler):
             svc = {"id": f"srv-{len(st['services']) + 1}", "name": body["name"], "branch": body["branch"],
                    "serviceDetails": {"url": f"https://{body['name']}.onrender.com"}}
             st["services"][body["name"]] = svc
+            st.setdefault("env", {})[svc["id"]] = {v["key"]: v["value"] for v in body["envVars"]}
             return self._send(201, {"service": svc, "deployId": "dep-new"})
         if p.endswith("/deploys"):
             return self._send(201, {"id": "dep-redeploy", "status": "created"})
         self._send(404, {})
 
     def do_PUT(self):
-        self.state["log"].append(("PUT", self.path, self._body()))
+        body = self._body()
+        self.state["log"].append(("PUT", self.path, body))
+        if "/env-vars" in self.path:
+            sid = self.path.split("/services/")[1].split("/")[0]
+            self.state.setdefault("env", {})[sid] = {v["key"]: v["value"] for v in body}
         self._send(200, [])
 
     def do_PATCH(self):
@@ -92,6 +101,7 @@ def run(base, extra_env):
     env = {k: v for k, v in os.environ.items() if k != "DATABASE_URL"}
     env.update({"RENDER_API_KEY": "rk", "NEON_API_KEY": "nk", "DEMO_PASSWORD": "pw", "OPENAI_API_KEY": "ok",
                 "GROQ_API_KEY": "gk", "GITHUB_REPOSITORY": "shrisu-ray-college/ai-sales-agent", "WAIT_MINUTES": "1", **extra_env})
+    env = {k: v for k, v in env.items() if v is not None}                 # None in extra_env removes a variable
     return subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True)
 
 
@@ -131,9 +141,36 @@ def test_second_run_updates_in_place_and_reuses_the_database(fake):
 def test_falls_back_to_env_field_and_accepts_external_database(fake):
     base, st = fake
     st["reject_runtime"] = True
-    r = run(base, {"DATABASE_URL": "postgresql://x:y@db.example/sales", "SERVICE_PREFIX": "demo"})
+    r = run(base, {"DATABASE_URL": "postgresql://x:y@db.example/sales", "SERVICE_PREFIX": "demo", "RENDER_OWNER_ID": "tea-given"})
     assert r.returncode == 0, r.stderr
+    assert not any(p.startswith("/v1/owners") for m, p, *_ in st["log"])    # owner id given, no lookup
     creates = [b[0] for m, p, *b in st["log"] if m == "POST" and p == "/v1/services"]
+    assert all(c["ownerId"] == "tea-given" for c in creates)
     assert [c["name"] for c in creates if "runtime" not in c["serviceDetails"]] == ["demo-api", "demo-dashboard"]
     assert all(c["serviceDetails"].get("env") == "docker" for c in creates if "runtime" not in c["serviceDetails"])
     assert not any(p.startswith("/api/v2") for m, p, *_ in st["log"])      # Neon untouched
+
+
+def test_redaction_hides_connection_strings_and_keys():
+    sys.path.insert(0, str(ROOT))
+    from scripts import deploy
+    msg = deploy.redact("POST x -> 400: url postgresql://u:secret@ep.neon.tech/db?sslmode=require key sk-abcdef123456 and gsk_zzzzzzzz9 rnd_qqqqqqqqq napi_wwwwwwwwww")
+    assert "secret" not in msg and "abcdef" not in msg and "zzzz" not in msg and "qqqq" not in msg and "wwww" not in msg
+    assert "<redacted>" in msg
+
+
+def test_password_is_generated_once_and_then_kept(fake):
+    base, st = fake
+    r = run(base, {"DEMO_PASSWORD": None})
+    assert r.returncode == 0, r.stderr
+    assert "random one was generated" in r.stdout
+    first = {v["key"]: v["value"] for v in [b for m, p, *b in st["log"] if m == "POST" and p == "/v1/services"][0][0]["envVars"]}
+    assert len(first["DEMO_PASSWORD"]) >= 12 and first["DEMO_PASSWORD"] != "pw"
+    r = run(base, {"DEMO_PASSWORD": None})
+    assert r.returncode == 0 and "keeping the DEMO_PASSWORD" in r.stdout
+    puts = [b for m, p, *b in st["log"] if m == "PUT"]
+    assert all({v["key"]: v["value"] for v in b[0]}["DEMO_PASSWORD"] == first["DEMO_PASSWORD"] for b in puts)
+    r = run(base, {"DEMO_PASSWORD": "chosen"})                              # an explicit secret always wins
+    assert r.returncode == 0
+    assert {v["key"]: v["value"] for v in [b for m, p, *b in st["log"] if m == "PUT"][-1][0]}["DEMO_PASSWORD"] == "chosen"
+

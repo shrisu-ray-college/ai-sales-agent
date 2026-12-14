@@ -8,16 +8,22 @@ Environment:
   RENDER_API_KEY      Render → Account settings → API Keys                  (required)
   NEON_API_KEY        Neon → Account settings → API keys                    (required unless DATABASE_URL is set)
   DATABASE_URL        use an existing Postgres instead of creating one on Neon
-  OPENAI_API_KEY, GROQ_API_KEY, DEMO_PASSWORD                               (passed to the services)
+  OPENAI_API_KEY, GROQ_API_KEY                        (passed to the services; chat needs at least one)
+  DEMO_PASSWORD        basic-auth password; when unset the existing one on the service is kept,
+                       or a random one is generated and left ONLY in the service's Render environment
   REPO_URL            default: https://github.com/$GITHUB_REPOSITORY
   BRANCH              branch Render builds; default: $GITHUB_REF_NAME or main
   SERVICE_PREFIX      default: sales-agent-<github owner>  (onrender.com names must be unique)
   RENDER_REGION       default singapore;  NEON_REGION default aws-ap-southeast-1
   RENDER_OWNER_EMAIL  pick a Render workspace by owner email when there are several
+  RENDER_OWNER_ID     skip the owners lookup (usr-… or tea-… id, shown in the Render dashboard URL)
+  NEON_PROJECT_NAME   Neon project to use or create; default: SERVICE_PREFIX
   WAIT_MINUTES        how long to wait for the first deploy to go live (default 20; 0 = don't wait)
 """
 import json
 import os
+import re
+import secrets
 import sys
 import time
 import urllib.error
@@ -26,12 +32,31 @@ import urllib.request
 
 RENDER = "https://api.render.com/v1"
 NEON = "https://console.neon.tech/api/v2"
+IN_ACTIONS = bool(os.environ.get("GITHUB_ACTIONS"))
+
+
+def redact(text):
+    """Never let a connection string or key through to logs or annotations."""
+    text = re.sub(r"postgres(ql)?://[^\s'\"]+", "postgresql://<redacted>", str(text))
+    return re.sub(r"(sk-|gsk_|rnd_|napi_)[A-Za-z0-9_-]{6,}", r"\1<redacted>", text)
+
+
+def annotate(kind, message, title=None):
+    """GitHub workflow command: shows up as a check-run annotation, readable through the API."""
+    if IN_ACTIONS:
+        head = f"::{kind} title={title}::" if title else f"::{kind}::"
+        print(head + redact(message).replace("\n", "%0A"))
+
+
+def fail(message):
+    annotate("error", message, "deploy failed")
+    sys.exit(redact(message))
 
 
 def env(name, default=None, required=False):
     v = os.environ.get(name) or default
     if required and not v:
-        sys.exit(f"missing {name}")
+        fail(f"missing {name} (add it as a repository secret or environment variable)")
     return v
 
 
@@ -47,7 +72,7 @@ def call(method, url, token, body=None, ok=(200, 201, 202)):
         text = e.read().decode(errors="replace")
         if e.code in ok:
             return e.code, (json.loads(text) if text else None)
-        raise RuntimeError(f"{method} {url} -> {e.code}: {text[:600]}") from None
+        raise RuntimeError(redact(f"{method} {url} -> {e.code}: {text[:600]}")) from None
 
 
 # ----------------------------------------------------------------------------- Neon
@@ -112,6 +137,30 @@ def create_service(key, owner_id, name, repo, branch, region, env_vars, health_p
     return data["service"], data.get("deployId")
 
 
+def service_env(key, service_id):
+    """Current environment of a service as a dict (Render returns plain values for non-secret-file vars)."""
+    _, data = call("GET", f"{RENDER}/services/{service_id}/env-vars?limit=100", key)
+    return {x["envVar"]["key"]: x["envVar"].get("value", "") for x in data or [] if "envVar" in x}
+
+
+def demo_password(key, services, given):
+    """Keep what the user gave, else whatever is already on a service, else mint one and tell the user where it is."""
+    if given:
+        return given
+    for name in services:
+        svc = find_service(key, name)
+        existing = service_env(key, svc["id"]).get("DEMO_PASSWORD") if svc else ""
+        if existing:
+            print(f"Render: keeping the DEMO_PASSWORD already set on {name}")
+            return existing
+    pw = secrets.token_urlsafe(9)
+    msg = (f"DEMO_PASSWORD was not provided, so a random one was generated and stored on the Render services. "
+           f"Read it under {services[0]} -> Environment on dashboard.render.com, or set the DEMO_PASSWORD secret and redeploy.")
+    print(msg)
+    annotate("warning", msg, "demo password generated")
+    return pw
+
+
 def update_service(key, service, branch, env_vars):
     call("PATCH", f"{RENDER}/services/{service['id']}", key, {"branch": branch, "autoDeploy": "yes"})
     call("PUT", f"{RENDER}/services/{service['id']}/env-vars", key, [{"key": k, "value": v} for k, v in env_vars.items()])
@@ -143,9 +192,10 @@ def main():
     branch = env("BRANCH", env("GITHUB_REF_NAME", "main"))
     prefix = env("SERVICE_PREFIX", f"sales-agent-{repo_slug.split('/')[0]}".lower())
     region = env("RENDER_REGION", "singapore")
-    password = env("DEMO_PASSWORD", required=True)
+    password = demo_password(render_key, [f"{prefix}-api", f"{prefix}-dashboard"], env("DEMO_PASSWORD"))
 
-    database_url = env("DATABASE_URL") or neon_database_url(env("NEON_API_KEY", required=True), prefix, env("NEON_REGION", "aws-ap-southeast-1"))
+    database_url = env("DATABASE_URL") or neon_database_url(env("NEON_API_KEY", required=True), env("NEON_PROJECT_NAME", prefix),
+                                                            env("NEON_REGION", "aws-ap-southeast-1"))
     common = {"DATABASE_URL": database_url, "DEMO_PASSWORD": password,
               "OPENAI_API_KEY": env("OPENAI_API_KEY", ""), "GROQ_API_KEY": env("GROQ_API_KEY", ""), "PYTHONUNBUFFERED": "1"}
     services = [
@@ -153,8 +203,8 @@ def main():
         (f"{prefix}-dashboard", {**common, "APP_ROLE": "dashboard", "SCHEDULER_ENABLED": "0"}, "/_stcore/health"),
     ]
 
-    owner = render_owner(render_key, env("RENDER_OWNER_EMAIL"))
-    print(f"Render: workspace {owner.get('name') or owner.get('email')} ({owner['id']}), repo {repo} @ {branch}")
+    owner = {"id": env("RENDER_OWNER_ID")} if env("RENDER_OWNER_ID") else render_owner(render_key, env("RENDER_OWNER_EMAIL"))
+    print(f"Render: workspace {owner.get('name') or owner.get('email') or owner['id']} ({owner['id']}), repo {repo} @ {branch}")
     urls = {}
     deploys = []
     for name, vars_, health in services:
@@ -177,16 +227,24 @@ def main():
                 results[name] = wait_live(render_key, sid, dep, minutes)
 
     print("\n== Live URLs ==")
+    lines = []
     for name, url in urls.items():
         state = {True: "live", False: "FAILED (see Render logs)", None: "deploying"}.get(results.get(name), "deploying")
-        print(f"{name}: {url}  [{state}]")
+        lines.append(f"{name}: {url}  [{state}]")
+        print(lines[-1])
+    annotate("notice", "; ".join(lines), "Live URLs")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
             f.write("## Deployed\n\n" + "\n".join(f"- **{n}**: {u}" for n, u in urls.items()) + "\n")
     if any(v is False for v in results.values()):
-        sys.exit(1)
+        fail("a Render deploy failed; open the service's Logs tab on dashboard.render.com")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception as exc:                      # noqa: BLE001 - surface anything as an annotation
+        fail(f"{type(exc).__name__}: {exc}")
