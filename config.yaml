@@ -1,0 +1,91 @@
+# Business rules. Code reads these; prompts never restate them as the only guard.
+# Changes take effect after POST /admin/reload or a restart.
+
+business:
+  brand: Cult.fit
+  timezone: Asia/Kolkata
+  currency_symbol: "₹"
+  trial_free_sessions: 1
+
+discount:
+  # Max discount the agent may give, by plan duration. Anything above -> refuse + alternatives / escalate.
+  max_pct_by_duration_months:
+    1: 0
+    3: 5
+    6: 10
+    12: 15
+  # Optional per-plan cap, applied on top of the duration rule (the lower one wins).
+  plan_cap_pct:
+    pt_addon: 5
+  escalate_when_pushed_above_limit: true
+
+followups:
+  # Hours after the last unanswered message. Attempt N uses delays_hours[N-1].
+  delays_hours: [24, 72, 168]
+  max_attempts: 3
+  worker_interval_minutes: 5
+  eligible_statuses: [engaged, qualified, trial_booked]
+  escalate_cold_lead_score_at_least: 70
+
+escalation:
+  angry_messages_before_escalation: 2
+  human_request_phrases:
+    - talk to a human
+    - speak to someone
+    - real person
+    - call me
+    - manager
+  medical_keywords:
+    - injury
+    - surgery
+    - pregnant
+    - pregnancy
+    - heart
+    - blood pressure
+    - diabetes
+    - back pain
+    - knee pain
+  budget_above_inr: null   # e.g. 20000 to escalate high-budget leads
+  # Two refused discount requests in one conversation -> escalate
+  discount_refusals_before_escalation: 2
+
+# Any of these in a customer message opts them out immediately, no model involved.
+opt_out_phrases:
+  - stop messaging
+  - stop texting
+  - stop calling
+  - unsubscribe
+  - do not contact
+  - don't contact
+  - dont contact
+  - remove my number
+  - leave me alone
+
+llm:
+  primary:
+    provider: openai
+    model: gpt-4o-mini
+  fallback:
+    provider: groq
+    model: llama-3.3-70b-versatile
+  max_retries: 2
+  timeout_seconds: 30
+  max_tool_rounds: 5
+  # USD per 1M tokens, used for llm_calls.cost_usd
+  pricing_per_million:
+    gpt-4o-mini: {input: 0.15, output: 0.60}
+    llama-3.3-70b-versatile: {input: 0.59, output: 0.79}
+    text-embedding-3-small: {input: 0.02, output: 0.0}
+
+embeddings:
+  provider: openai          # falls back to local hashing embeddings when no OPENAI_API_KEY
+  model: text-embedding-3-small
+  dim: 1536
+
+memory:
+  last_n_messages: 12
+  past_summaries: 3
+  session_timeout_hours: 6   # a gap longer than this starts a new conversation
+
+reports:
+  daily_hour_ist: 21
