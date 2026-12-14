@@ -1,0 +1,38 @@
+# Deploys to Render (two free web services) with a Neon Postgres, from GitHub's runners.
+# Secrets (Settings → Secrets and variables → Actions): RENDER_API_KEY, NEON_API_KEY,
+# OPENAI_API_KEY, GROQ_API_KEY, DEMO_PASSWORD. Nothing is printed except the service URLs.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch Render should build (defaults to the branch this workflow runs on)
+        required: false
+        default: ""
+      wait_minutes:
+        description: Minutes to wait for the first deploy to go live (0 = do not wait)
+        required: false
+        default: "20"
+
+concurrency: deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Create or update the Neon database and the Render services
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
+          BRANCH: ${{ inputs.branch || github.ref_name }}
+          WAIT_MINUTES: ${{ inputs.wait_minutes }}
+        run: python scripts/deploy.py

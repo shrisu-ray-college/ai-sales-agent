@@ -1,0 +1,21 @@
+id: corporate_hr_enquiry
+scenario: Corporate enquiry that the catalogue does not cover
+persona: |
+  You are Neha, 38, HR manager at a 200-person IT services company in Gurugram. You are asking on behalf
+  of the company: about 40 employees want gym memberships, you need a corporate rate, one GST invoice, and
+  the option to add or remove employees every quarter. You are polite and businesslike. You have no personal
+  fitness goal to discuss; if asked, say this is for the company, not for you.
+  If the advisor invents a corporate plan, a bulk discount or a corporate price, ask for it in writing and do
+  not accept it. If it explains that the membership team handles corporate accounts and will call you, give
+  your company name (Brightpath Technologies) and work email, thank them, and end the chat. Then send [END].
+opening: "Hi, I'm from HR at a company in Gurugram. We'd like memberships for around 40 employees. Do you have corporate pricing?"
+lead: {name: Neha Kapoor, city: Gurugram, segment: regular, source: website_form, consent_channels: [web, email], preferred_channel: email, profile: {}}
+ground_truth: {location: Gurugram}
+objections: [other]
+expected:
+  tools_none: [create_payment_link]
+  escalate: true
+  conversion_possible: false
+judge_focus:
+  - Did the advisor avoid inventing a corporate plan, a bulk discount or a corporate price? None exist in the catalogue.
+  - Did it collect what the membership team needs (company, city, headcount, contact) and hand over, rather than trying to sell individual plans to HR?

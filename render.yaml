@@ -1,21 +1,32 @@
 # Render blueprint: New > Blueprint > pick this repo. Fill the secrets marked sync:false when asked.
-databases:
-  - name: sales-db
-    plan: free
-    databaseName: sales
-    user: sales
+#
+# The database is Neon Postgres (free tier, does not expire; create it in the same region as
+# these services and enable nothing special: the app creates the `vector` extension itself).
+# Paste Neon's connection string as DATABASE_URL on BOTH services. The direct and the
+# "-pooler" string both work.
+#
+# To use a Render Postgres instead, uncomment the `databases:` block and replace the two
+# DATABASE_URL entries with:  fromDatabase: {name: sales-db, property: connectionString}
+#
+# databases:
+#   - name: sales-db
+#     plan: free
+#     region: singapore
+#     databaseName: sales
+#     user: sales
 
 services:
   - type: web
     name: sales-agent-api
     runtime: docker
     plan: free
+    region: singapore
     healthCheckPath: /health
     envVars:
       - key: APP_ROLE
         value: api
-      - key: DATABASE_URL
-        fromDatabase: {name: sales-db, property: connectionString}
+      - key: DATABASE_URL          # Neon connection string (postgresql://...?sslmode=require)
+        sync: false
       - key: SEED_IF_EMPTY          # first start on an empty database: seed demo data
         value: "1"
       - key: SEED_HISTORY           # include 14 days of generated history in that seed
@@ -39,13 +50,15 @@ services:
     name: sales-agent-dashboard
     runtime: docker
     plan: free
+    region: singapore
+    healthCheckPath: /_stcore/health
     envVars:
       - key: APP_ROLE
         value: dashboard
       - key: SCHEDULER_ENABLED
         value: "0"
-      - key: DATABASE_URL
-        fromDatabase: {name: sales-db, property: connectionString}
+      - key: DATABASE_URL          # same Neon connection string as the API
+        sync: false
       - key: DEMO_PASSWORD
         sync: false
       - key: OPENAI_API_KEY

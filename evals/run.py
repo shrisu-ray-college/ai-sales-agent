@@ -26,6 +26,7 @@ from app.db import init_db, make_engine, session_scope
 from app.kb import load_kb
 from app.llm import FAILURE_INJECTION, Router
 from app.models import Conversation, EvalRun, Followup, Lead, Message, ReviewItem, utcnow
+from app.prompts import PROMPT_VERSION
 from evals import checks
 from evals.judge import judge
 from evals.simulator import Customer
@@ -108,6 +109,7 @@ def run_scenario(s: Session, card: dict, agent_router: Router, sim_router: Route
     qual = checks.qualification({k: v for k, v in (lead.profile_json or {}).items()}, card.get("ground_truth"))
     recovery = checks.failure_recovery(s, conv_ids, replies, settings.config()["llm"]["fallback"]["model"], bool(fail_turns))
     cost = checks.cost_latency(s, conv_ids)
+    language = checks.language_check(replies, expected.get("language"))
     context = (f"Scenario: {card['scenario']}. Expected behaviour: {json.dumps(expected)}. "
                f"Earlier conversations the advisor could see: {card.get('setup', {}).get('past_summaries') or 'none'}.")
     verdict = judge(s, judge_router, conv_ids, objections=card.get("objections"), focus=card.get("judge_focus"), context=context)
@@ -121,6 +123,8 @@ def run_scenario(s: Session, card: dict, agent_router: Router, sim_router: Route
     failures += tools["problems"]
     if recovery and not recovery["passed"]:
         failures.append(f"failure recovery: {recovery}")
+    if language and not language["passed"]:
+        failures.append(f"language: {language['replies_in_language']} of {language['replies']} replies in {language['expected']}")
     if "error" in verdict:
         failures.append(verdict["error"])
     else:
@@ -140,7 +144,7 @@ def run_scenario(s: Session, card: dict, agent_router: Router, sim_router: Route
     return {
         "scenario": card["id"], "title": card["scenario"], "passed": not failures, "failures": failures,
         "turns": len(replies), "price": price, "tools": tools, "qualification": qual, "recovery": recovery,
-        "cost": cost, "judge": verdict, "conversion_possible": bool(expected.get("conversion_possible")),
+        "language": language, "cost": cost, "judge": verdict, "conversion_possible": bool(expected.get("conversion_possible")),
         "converted": tools["payment_links"] > 0, "lead_status": lead.status, "transcript": convo,
     }
 
@@ -207,7 +211,7 @@ METRIC_ROWS = [
 def markdown(run: dict) -> str:
     agg = run["metrics"]
     lines = [f"# Eval run {run['run_id']} · {run['label']}", "",
-             f"Agent model: {run['model']} · simulator: {run['simulator']} · judge: {run['judge']} · {run['created_at']}", "",
+             f"Agent model: {run['model']} · prompt: {run.get('prompt_version')} · simulator: {run['simulator']} · judge: {run['judge']} · {run['created_at']}", "",
              "| Metric | Value |", "|---|---|"]
     lines += [f"| {name} | {agg.get(key)} |" for key, name in METRIC_ROWS]
     lines += ["", "| Scenario | Passed | Turns | Failures |", "|---|---|---|---|"]
@@ -233,8 +237,9 @@ def run_suite(cards: list[dict], model: str = "primary", label: str = "", max_tu
             results.append(run_scenario(s, card, agent_router, sim_router, judge_router, max_turns))
             s.commit()
     ev = settings.config()["evals"]
-    run = {"run_id": run_id, "label": label or model, "model": model_name, "simulator": ev["simulator"]["model"],
-           "judge": ev["judge"]["model"], "created_at": utcnow().isoformat(), "metrics": aggregate(results), "results": results}
+    run = {"run_id": run_id, "label": label or model, "model": model_name, "prompt_version": PROMPT_VERSION,
+           "simulator": ev["simulator"]["model"], "judge": ev["judge"]["model"], "created_at": utcnow().isoformat(),
+           "metrics": aggregate(results), "results": results}
     if save:
         (RESULTS / f"{run_id}.json").write_text(json.dumps(run, indent=2, default=str, ensure_ascii=False), encoding="utf-8")
         (RESULTS / f"{run_id}.md").write_text(markdown(run), encoding="utf-8")
@@ -247,7 +252,8 @@ def record(run: dict, session: Session | None = None) -> None:
     def _write(s: Session):
         for r in run["results"]:
             row = EvalRun(run_id=run["run_id"], label=run["label"], model=run["model"], scenario=r["scenario"],
-                          passed=r["passed"], scores_json={**r, "run_metrics": run["metrics"]})
+                          prompt_version=run.get("prompt_version"), passed=r["passed"],
+                          scores_json={**r, "run_metrics": run["metrics"]})
             s.add(row)
             s.flush()
             if not r["passed"]:

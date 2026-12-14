@@ -19,7 +19,7 @@ from app.guardrails import contains_phrase, numbers_in, scrub_pii, unverified_am
 from app.leads import advance_status, cancel_pending_followups
 from app.llm import LLMUnavailable, Router, router as default_router
 from app.models import Conversation, Lead, Message, Outbox, utcnow
-from app.prompts import build_system_prompt
+from app.prompts import PROMPT_VERSION, build_system_prompt
 from app.scoring import score_lead
 
 OPT_OUT_REPLY = ("Understood. You won't receive any more messages from us. "
@@ -91,8 +91,8 @@ def _tool_loop(ctx: tools.TurnContext, router: Router, messages: list[dict],
                verified: set[float], meta: dict) -> str:
     max_rounds = settings.config()["llm"]["max_tool_rounds"]
     for _ in range(max_rounds):
-        res = router.chat(ctx.session, messages, purpose="chat",
-                          conversation_id=ctx.conversation.id, tools=tools.tool_specs())
+        res = router.chat(ctx.session, messages, purpose="chat", conversation_id=ctx.conversation.id,
+                          tools=tools.tool_specs(), prompt_version=PROMPT_VERSION)
         meta["model"], meta["used_fallback"] = res.model, meta["used_fallback"] or res.used_fallback
         if not res.tool_calls:
             return res.content or ""
@@ -109,7 +109,7 @@ def _tool_loop(ctx: tools.TurnContext, router: Router, messages: list[dict],
     # Too many tool rounds: ask for a final answer with no more tools.
     messages.append({"role": "system", "content": "Answer the customer now without calling more tools."})
     res = router.chat(ctx.session, messages, purpose="chat", conversation_id=ctx.conversation.id,
-                      tools=tools.tool_specs(), tool_choice="none")
+                      tools=tools.tool_specs(), tool_choice="none", prompt_version=PROMPT_VERSION)
     meta["model"] = res.model
     return res.content or ""
 
@@ -221,6 +221,7 @@ def handle_message(session: Session, lead_id: int, text: str, router: Router | N
         "used_fallback": meta["used_fallback"],
         "tools": meta["tools"],
         "events": ctx.events,
+        "prompt_version": PROMPT_VERSION,
     }
 
 

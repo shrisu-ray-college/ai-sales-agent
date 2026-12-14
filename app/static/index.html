@@ -47,6 +47,8 @@
   <button id="ff" title="Move the clock forward 24 hours and run the follow-up worker">Fast-forward 24h</button>
   <span id="clock" class="pill"></span>
   <button id="reset" title="Drop all data and reseed the demo">Reset demo</button>
+  <button id="import" title="Import leads from a CSV (name, email/phone, consent columns). Template: /leads/import/template">Import CSV</button>
+  <input type="file" id="csv" accept=".csv,text/csv" hidden>
 </header>
 <main>
   <aside id="profile"></aside>
@@ -85,6 +87,15 @@ function meta(text, warn) {
   $("log").appendChild(d);
 }
 
+async function trialOutcome(id, status) {
+  try {
+    const r = await api(`/trials/${id}/outcome`, { method: "POST", body: JSON.stringify({ status }) });
+    meta(`trial ${id} marked ${status}` + (r.followup_reason ? ` · follow-up "${r.followup_reason}" lined up` : ""));
+    await loadLead();
+  } catch (e) { meta("trial update failed: " + e.message, true); }
+  return false;
+}
+
 async function loadLeads() {
   const leads = await api("/leads");
   $("lead").innerHTML = leads.map(l => `<option value="${l.id}">#${l.id} ${esc(l.name)} · ${l.segment ?? "-"} · ${l.status}</option>`).join("");
@@ -100,6 +111,9 @@ function renderProfile(lead) {
     <small>${esc(f.reason)}</small></div>`).join("") || "<p>None</p>";
   const sent = lead.outbox.map(o => `<div class="fu ${o.status === "blocked" ? "blocked" : "sent"}"><small>${when(o.at)} · ${esc(o.channel)} → ${esc(o.to)} · ${esc(o.status)}</small>
     ${o.subject ? `<b>${esc(o.subject)}</b><br>` : ""}${esc(o.body)}</div>`).join("") || "<p>None</p>";
+  const trials = (lead.trials || []).map(t => `<div class="fu ${t.status === "no_show" ? "blocked" : t.status === "attended" ? "sent" : t.status}">${esc(t.slot)}${t.centre_area ? " · " + esc(t.centre_area) : ""}${t.class_type ? " · " + esc(t.class_type) : ""}
+    <small>${esc(t.status)}${t.outcome_at ? " · " + when(t.outcome_at) : ""}</small>
+    ${t.status === "booked" ? `<small><a href="#" onclick="return trialOutcome(${t.id}, 'attended')">attended</a> · <a href="#" onclick="return trialOutcome(${t.id}, 'no_show')">no-show</a></small>` : ""}</div>`).join("") || "<p>None</p>";
   const prof = Object.entries(lead.profile).map(([k, v]) => `<span>${esc(k)}</span><span>${esc(Array.isArray(v) ? v.join(", ") : v)}</span>`).join("");
   $("profile").innerHTML = `
     <h2>Lead</h2>
@@ -110,6 +124,7 @@ function renderProfile(lead) {
     <span>Opted out</span><span>${lead.opted_out ? "yes" : "no"}</span></div>
     <h2>Profile</h2><div class="kv">${prof || "<span>Nothing yet</span>"}</div>
     <h2>Past conversations</h2>${past}
+    <h2>Trials</h2>${trials}
     <h2>Follow-ups</h2>${fus}
     <h2>Messages sent</h2>${sent}`;
 }
@@ -135,7 +150,7 @@ $("send").onsubmit = async (e) => {
   try {
     const r = await api("/chat", { method: "POST", body: JSON.stringify({ lead_id: +$("lead").value, message: text }) });
     bubble("assistant", r.reply);
-    const bits = [r.model ? `model: ${r.model}${r.used_fallback ? " (fallback)" : ""}` : "no model call"];
+    const bits = [r.model ? `model: ${r.model}${r.used_fallback ? " (fallback)" : ""} · prompt ${r.prompt_version}` : "no model call"];
     if (r.tools.length) bits.push("tools: " + r.tools.join(", "));
     if (r.events.length) bits.push(r.events.join(" · "));
     bits.push(`status: ${r.lead_status} · score ${r.score}`);
@@ -174,6 +189,22 @@ $("reset").onclick = async () => {
   await api("/admin/reset", { method: "POST" });
   $("fail").checked = false;
   await loadLeads(); showClock();
+};
+$("import").onclick = () => $("csv").click();
+$("csv").onchange = async () => {
+  const f = $("csv").files[0];
+  if (!f) return;
+  $("csv").value = "";
+  try {
+    const r = await api("/leads/import", { method: "POST", headers: { "Content-Type": "text/csv" }, body: await f.text() });
+    const problems = [...r.rejected.map(x => `row ${x.row}: ${x.error}`), ...r.duplicates.map(x => `row ${x.row}: duplicate of lead #${x.matches_lead_id}`)];
+    meta(`Imported ${r.imported} of ${r.total_rows} leads from ${f.name}` + (problems.length ? ` · skipped ${problems.length}: ` + problems.join("; ") : ""), problems.length > 0);
+    const current = $("lead").value;
+    await loadLeads();
+    if (r.lead_ids.length) { $("lead").value = r.lead_ids[0]; await loadLead(); } else { $("lead").value = current; }
+  } catch (err) {
+    meta("Import failed: " + err.message, true);
+  }
 };
 showClock();
 $("fail").onchange = () => api("/admin/failure", { method: "POST", body: JSON.stringify({ primary_down: $("fail").checked }) });

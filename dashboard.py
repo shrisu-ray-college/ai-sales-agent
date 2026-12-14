@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 import secrets
 
-from app import clock, metrics, report, settings
+from app import clock, followups, importer, metrics, report, settings
 from app.db import init_db, session_scope
 from app.llm import router
 from app.models import (Conversation, Escalation, EvalRun, Followup, Lead, LLMCall, Message, Outbox, Payment, Report,
@@ -58,6 +58,23 @@ def hbar(df: pd.DataFrame, value: str, label: str, title: str, fmt: str = ",.0f"
     text = base.mark_text(align="left", dx=4, color=INK).encode(text=alt.Text(f"{value}:Q", format=fmt))
     chart = (bars + text).properties(title=alt.TitleParams(title + suffix, color=INK, anchor="start", fontSize=14),
                                      height=alt.Step(30))
+    st.altair_chart(chart.configure_view(strokeWidth=0), use_container_width=True)
+
+
+def trend(df: pd.DataFrame, fields: list[tuple[str, str]], title: str, fmt: str = ",.0f") -> None:
+    """Daily line chart: one line per (column, label); the x axis is the day."""
+    if df.empty or not any(df[c].any() for c, _ in fields):
+        st.caption(f"{title}: nothing in this period yet.")
+        return
+    long = df.melt(id_vars=["day"], value_vars=[c for c, _ in fields], var_name="series", value_name="value")
+    names = dict(fields)
+    long["series"] = long["series"].map(names)
+    chart = alt.Chart(long).mark_line(point=True).encode(
+        x=alt.X("day:T", title=None, axis=alt.Axis(labelColor=MUTED, gridColor=GRID, format="%d %b", domain=False, ticks=False)),
+        y=alt.Y("value:Q", title=None, axis=alt.Axis(labelColor=MUTED, gridColor=GRID, domain=False, ticks=False, format=fmt)),
+        color=alt.Color("series:N", title=None, sort=[n for _, n in fields], legend=alt.Legend(orient="top", labelColor=INK)),
+        tooltip=[alt.Tooltip("day:T", format="%d %b"), "series:N", alt.Tooltip("value:Q", format=fmt)],
+    ).properties(title=alt.TitleParams(title, color=INK, anchor="start", fontSize=14), height=220)
     st.altair_chart(chart.configure_view(strokeWidth=0), use_container_width=True)
 
 
@@ -124,6 +141,15 @@ with tabs[1]:
         hbar(pd.DataFrame(src), "conversion_pct", "source", "Conversion by source", ".1f", " (%)")
         table(src)
     st.divider()
+    with session_scope() as s:
+        days = pd.DataFrame(metrics.daily_trend(s, days=14))
+    a, b = st.columns(2)
+    with a:
+        trend(days, [("new_leads", "New leads"), ("conversations", "Conversations"), ("trials_booked", "Trials booked"),
+                     ("conversions", "Conversions")], "Last 14 days, per day")
+    with b:
+        trend(days, [("conversion_pct", "Conversion % (paid ÷ new leads that day)")], "Conversion trend", ".1f")
+    st.divider()
     a, b = st.columns(2)
     with a:
         hbar(pd.DataFrame(prod), "conversations", "plan", "Product demand: conversations mentioning the plan")
@@ -181,6 +207,13 @@ with tabs[4]:
     c[3].metric("Avg latency", f"{ops['avg_latency_ms']} ms" if ops["avg_latency_ms"] is not None else "–")
     c[4].metric("p95 latency", f"{ops['p95_latency_ms']} ms" if ops["p95_latency_ms"] is not None else "–")
     c[5].metric("Cost", f"${ops['cost_usd']}", help=f"Per conversation: ${ops['cost_per_conversation_usd']}")
+    with session_scope() as s:
+        days = pd.DataFrame(metrics.daily_trend(s, days=14))
+    a, b = st.columns(2)
+    with a:
+        trend(days, [("cost_usd", "Model cost (USD)")], "Cost per day, last 14 days (real calls only)", ",.4f")
+    with b:
+        trend(days, [("model_calls", "Model calls"), ("failed_calls", "Failed attempts")], "Calls per day")
     st.subheader("By purpose and model")
     table(ops["by_purpose_model"])
     st.subheader("Recent failures")
@@ -188,6 +221,22 @@ with tabs[4]:
 
 # ---------------------------------------------------------------- lead drill-down
 with tabs[5]:
+    with st.expander("Import leads from CSV"):
+        st.caption("Columns: name, email, phone, city, source, segment, consent_email / consent_whatsapp / consent_sms, "
+                   "preferred_channel, goal, budget_inr_per_month, preferred_time. Rows are validated and de-duplicated by email or phone.")
+        st.download_button("Download template", importer.template_csv(), file_name="leads_template.csv", mime="text/csv")
+        upload = st.file_uploader("CSV file", type=["csv"], key="lead_csv")
+        if upload is not None and st.button("Import", type="primary"):
+            try:
+                with session_scope() as s:
+                    res = importer.import_csv(s, upload.getvalue().decode("utf-8-sig", errors="replace")).as_dict()
+                st.success(f"Imported {res['imported']} of {res['total_rows']} rows"
+                           + (f" · {len(res['duplicates'])} duplicate(s) skipped" if res["duplicates"] else "")
+                           + (f" · {len(res['rejected'])} rejected" if res["rejected"] else ""))
+                table([{"row": r["row"], "problem": r["error"]} for r in res["rejected"]]
+                      + [{"row": d["row"], "problem": f"duplicate of lead #{d['matches_lead_id']} ({d['name']})"} for d in res["duplicates"]])
+            except ValueError as exc:
+                st.error(str(exc))
     with session_scope() as s:
         leads = list(s.execute(select(Lead.id, Lead.name, Lead.status, Lead.segment).order_by(Lead.id)))
     labels = {f"#{i} {n} · {seg} · {st_}": i for i, n, st_, seg in leads}
@@ -203,11 +252,23 @@ with tabs[5]:
             st.write(f"**Consent** {', '.join(lead.consent_channels or [])}"
                      + (f" · **Opted out** {clock.aware(lead.opted_out_at):%d %b %H:%M}" if lead.opted_out_at else ""))
             st.json({k: v for k, v in (lead.profile_json or {}).items() if not k.startswith("_")})
-            trials = [{"slot": t.slot, "centre": t.centre_area, "status": t.status} for t in s.scalars(select(Trial).where(Trial.lead_id == lead_id))]
+            trial_rows = list(s.scalars(select(Trial).where(Trial.lead_id == lead_id).order_by(Trial.id)))
+            trials = [{"id": t.id, "slot": t.slot, "centre": t.centre_area, "status": t.status,
+                       "outcome at": t.outcome_at.strftime("%d %b %H:%M") if t.outcome_at else ""} for t in trial_rows]
             pays = [{"plan": p.plan, "months": p.duration_months, "amount": p.amount, "discount %": p.discount_pct, "status": p.status}
                     for p in s.scalars(select(Payment).where(Payment.lead_id == lead_id))]
             if trials:
                 st.write("**Trials**"); table(trials)
+                open_trials = [t for t in trial_rows if t.status == "booked"]
+                if open_trials:
+                    tc1, tc2, tc3 = st.columns([2, 1, 1])
+                    pick = tc1.selectbox("Booked trial", open_trials, format_func=lambda t: f"#{t.id} {t.slot}", key="trial_pick")
+                    if tc2.button("Attended", key="trial_attended"):
+                        fu = followups.set_trial_outcome(s, pick, "attended"); s.commit()
+                        st.success(f"Marked attended; follow-up '{fu.reason}' due {fu.due_at:%d %b %H:%M}" if fu else "Marked attended"); st.rerun()
+                    if tc3.button("No-show", key="trial_no_show"):
+                        fu = followups.set_trial_outcome(s, pick, "no_show"); s.commit()
+                        st.success(f"Marked no-show; rebook follow-up due {fu.due_at:%d %b %H:%M}" if fu else "Marked no-show"); st.rerun()
             if pays:
                 st.write("**Payments**"); table(pays)
         with b:
@@ -223,7 +284,7 @@ with tabs[5]:
                             st.caption(f"tool **{m.tool_name}** {m.tool_args} → {(m.content or '')[:300]}")
                         else:
                             st.markdown(f"**{'Lead' if m.role == 'user' else 'Agent'}:** {m.content}")
-                    calls = [{"purpose": c.purpose, "model": c.model, "ok": c.ok, "tokens in": c.input_tokens,
+                    calls = [{"purpose": c.purpose, "model": c.model, "prompt": c.prompt_version, "ok": c.ok, "tokens in": c.input_tokens,
                               "tokens out": c.output_tokens, "ms": c.latency_ms, "error": c.error}
                              for c in s.scalars(select(LLMCall).where(LLMCall.conversation_id == conv.id).order_by(LLMCall.id))]
                     if calls:
@@ -274,7 +335,7 @@ with tabs[7]:
             summary = []
             for run_id, rs in runs.items():
                 m = rs[0].scores_json.get("run_metrics", {})
-                summary.append({"run": run_id, "label": rs[0].label, "model": rs[0].model,
+                summary.append({"run": run_id, "label": rs[0].label, "model": rs[0].model, "prompt": rs[0].prompt_version,
                                 "when": clock.aware(rs[0].created_at), **{name: m.get(k) for k, name in METRIC_ROWS}})
             table(summary)
 

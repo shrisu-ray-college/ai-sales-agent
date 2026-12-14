@@ -1,4 +1,10 @@
-"""System prompt for the sales agent. Tone and approach live here; hard limits live in code."""
+"""System prompt for the sales agent. Tone and approach live here; hard limits live in code.
+
+PROMPT_VERSION is a short hash of the template below. It is stored on every chat model call
+and every eval run, so a before/after comparison can say which prompt produced which numbers.
+Any edit to SYSTEM_PROMPT changes it; config and catalogue changes do not.
+"""
+import hashlib
 import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -46,6 +52,8 @@ CONTRADICTIONS TO CLARIFY
 
 NOTES FOR THIS TURN
 {notes}"""
+
+PROMPT_VERSION = "p-" + hashlib.sha1(SYSTEM_PROMPT.encode("utf-8")).hexdigest()[:8]
 
 
 def build_system_prompt(*, brand: str, channel: str, lead, past_summaries: list[str],

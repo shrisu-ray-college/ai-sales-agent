@@ -5,17 +5,19 @@ import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, Response
-from pydantic import BaseModel, Field
+from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 
-from app import agent, analyzer, clock, followups, report, settings
+from app import agent, analyzer, clock, followups, importer, ratelimit, report, settings
 from app.catalog import sync_products
 from app.db import init_db, session_scope
 from app.leads import cancel_pending_followups
 from app.llm import FAILURE_INJECTION, router
-from app.models import Conversation, Escalation, Followup, Lead, LLMCall, Message, Outbox, Payment, Product, Report, Trial, utcnow
+from app.prompts import PROMPT_VERSION
+from app.models import (CHANNELS, SEGMENTS, Conversation, Escalation, Followup, Lead, LLMCall, Message, Outbox, Payment,
+                        Product, Report, Trial, utcnow)
 
 STATIC = Path(__file__).parent / "static"
 log = logging.getLogger("sales_agent")
@@ -94,6 +96,9 @@ class ChatIn(BaseModel):
 
 @app.post("/chat")
 def chat(body: ChatIn):
+    wait = ratelimit.check(body.lead_id)
+    if wait is not None:
+        raise HTTPException(429, f"too many messages; try again in {wait:g} seconds", headers={"Retry-After": str(int(wait) + 1)})
     with session_scope() as s:
         try:
             return agent.handle_message(s, body.lead_id, body.message)
@@ -114,14 +119,37 @@ def end_chat(lead_id: int):
 # ---------------------------------------------------------------- leads
 
 class LeadIn(BaseModel):
-    name: str
-    email: str | None = None
-    phone: str | None = None
-    city: str | None = None
-    source: str = "website_form"
+    """One lead from a form or an integration. Lengths match the columns (Postgres enforces them)."""
+    name: str = Field(min_length=1, max_length=120)
+    email: str | None = Field(default=None, max_length=200)
+    phone: str | None = Field(default=None, max_length=32)
+    city: str | None = Field(default=None, max_length=80)
+    source: str = Field(default="website_form", max_length=40)
     segment: str | None = None
     consent_channels: list[str] = ["web", "email"]
     preferred_channel: str = "email"
+
+    @field_validator("segment")
+    @classmethod
+    def _segment(cls, v):
+        if v is not None and v not in SEGMENTS:
+            raise ValueError(f"segment must be one of {SEGMENTS}")
+        return v
+
+    @field_validator("consent_channels")
+    @classmethod
+    def _channels(cls, v):
+        bad = [c for c in v if c not in CHANNELS]
+        if bad:
+            raise ValueError(f"unknown channel(s) {bad}; valid: {CHANNELS}")
+        return list(dict.fromkeys(["web", *v]))
+
+    @field_validator("preferred_channel")
+    @classmethod
+    def _preferred(cls, v):
+        if v not in CHANNELS:
+            raise ValueError(f"preferred_channel must be one of {CHANNELS}")
+        return v
 
 
 def _lead_dict(lead: Lead) -> dict:
@@ -149,6 +177,36 @@ def create_lead(body: LeadIn):
         return _lead_dict(lead)
 
 
+@app.get("/leads/import/template", response_class=PlainTextResponse)
+def import_template():
+    """A CSV header (and one example row) to fill in."""
+    return Response(importer.template_csv(), media_type="text/csv",
+                    headers={"Content-Disposition": "attachment; filename=leads_template.csv"})
+
+
+@app.post("/leads/import")
+async def import_leads(request: Request, file: UploadFile | None = None):
+    """Import leads from a CSV: multipart upload (`-F file=@leads.csv`) or the CSV as the request body.
+
+    Rows are validated (name, a contact detail, consent flags, channels, segment) and de-duplicated
+    against existing leads by email or phone. Valid rows are imported; the response lists every
+    rejected or duplicate row with its line number so the file can be fixed and re-sent.
+    """
+    raw = await file.read() if file is not None else await request.body()
+    if not raw:
+        raise HTTPException(400, "empty upload; send multipart field 'file' or the CSV as the body")
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("latin-1")
+    with session_scope() as s:
+        try:
+            result = importer.import_csv(s, text)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return result.as_dict()
+
+
 @app.get("/leads/{lead_id}")
 def get_lead(lead_id: int):
     with session_scope() as s:
@@ -162,6 +220,11 @@ def get_lead(lead_id: int):
              "due_at": f.due_at.isoformat(), "sent_at": f.sent_at.isoformat() if f.sent_at else None,
              "stopped": (f.context_json or {}).get("stopped")}
             for f in s.scalars(select(Followup).where(Followup.lead_id == lead_id).order_by(Followup.id))
+        ]
+        out["trials"] = [
+            {"id": t.id, "slot": t.slot, "centre_area": t.centre_area, "class_type": t.class_type, "status": t.status,
+             "outcome_at": t.outcome_at.isoformat() if t.outcome_at else None}
+            for t in s.scalars(select(Trial).where(Trial.lead_id == lead_id).order_by(Trial.id))
         ]
         out["outbox"] = [
             {"at": o.created_at.isoformat(), "channel": o.channel, "to": o.to_address, "subject": o.subject,
@@ -179,6 +242,25 @@ def get_lead(lead_id: int):
         return out
 
 
+class TrialOutcomeIn(BaseModel):
+    status: str                                 # attended | no_show | cancelled
+
+
+@app.post("/trials/{trial_id}/outcome")
+def trial_outcome(trial_id: int, body: TrialOutcomeIn):
+    """Mark a booked trial attended, missed or cancelled; lines up the matching follow-up."""
+    if body.status not in followups.TRIAL_OUTCOMES:
+        raise HTTPException(400, f"status must be one of {list(followups.TRIAL_OUTCOMES)}")
+    with session_scope() as s:
+        trial = s.get(Trial, trial_id)
+        if not trial:
+            raise HTTPException(404, "trial not found")
+        fu = followups.set_trial_outcome(s, trial, body.status)
+        lead = s.get(Lead, trial.lead_id)
+        return {"trial_id": trial.id, "status": trial.status, "lead_status": lead.status,
+                "followup_due": fu.due_at.isoformat() if fu else None, "followup_reason": fu.reason if fu else None}
+
+
 @app.get("/conversations/{conv_id}/trace")
 def trace(conv_id: int):
     """Why did the agent say that? Every message, tool call and model call, in order."""
@@ -190,7 +272,8 @@ def trace(conv_id: int):
                           "tool_name": m.tool_name, "tool_args": m.tool_args} for m in msgs],
             "llm_calls": [{"at": c.created_at.isoformat(), "purpose": c.purpose, "model": c.model, "ok": c.ok,
                            "error": c.error, "input_tokens": c.input_tokens, "output_tokens": c.output_tokens,
-                           "latency_ms": c.latency_ms, "cost_usd": round(c.cost_usd, 6)} for c in calls],
+                           "latency_ms": c.latency_ms, "cost_usd": round(c.cost_usd, 6),
+                           "prompt_version": c.prompt_version} for c in calls],
         }
 
 
@@ -333,7 +416,8 @@ def health():
                 "payments": count(Payment), "pending_followups": followups.pending_count(s),
                 "clock_offset_hours": clock.offset_hours(), "open_escalations": s.scalar(
                     select(func.count()).select_from(Escalation).where(Escalation.status == "open")),
-                "keys": {"openai": bool(settings.OPENAI_API_KEY), "groq": bool(settings.GROQ_API_KEY)}}
+                "keys": {"openai": bool(settings.OPENAI_API_KEY), "groq": bool(settings.GROQ_API_KEY)},
+                "prompt_version": PROMPT_VERSION}
 
 
 @app.get("/")

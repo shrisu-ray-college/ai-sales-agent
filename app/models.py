@@ -146,6 +146,7 @@ class LLMCall(Base):
     cost_usd: Mapped[float] = mapped_column(Float, default=0)
     ok: Mapped[bool] = mapped_column(Boolean, default=True)
     error: Mapped[str | None] = mapped_column(Text)
+    prompt_version: Mapped[str | None] = mapped_column(String(16))   # app.prompts.PROMPT_VERSION for chat calls
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -156,6 +157,7 @@ class EvalRun(Base):
     run_id: Mapped[str] = mapped_column(String(40), index=True, default="")
     label: Mapped[str] = mapped_column(String(80), default="")
     model: Mapped[str] = mapped_column(String(80), default="")
+    prompt_version: Mapped[str | None] = mapped_column(String(16))
     scenario: Mapped[str] = mapped_column(String(80))
     passed: Mapped[bool] = mapped_column(Boolean)
     scores_json: Mapped[dict] = mapped_column(JSON, default=dict)
@@ -172,6 +174,7 @@ class Trial(Base):
     class_type: Mapped[str | None] = mapped_column(String(60))
     status: Mapped[str] = mapped_column(String(20), default="booked")   # booked|attended|no_show|cancelled
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    outcome_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))   # when attended/no_show/cancelled was recorded
 
 
 class Payment(Base):

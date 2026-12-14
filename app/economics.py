@@ -1,7 +1,7 @@
 """Unit economics from measured model usage (llm_calls) plus stated assumptions (config.yaml → economics).
 
-    python -m app.economics            # print the numbers
-    python -m app.economics --write    # also update the measured section of docs/UNIT_ECONOMICS.md
+    python -m app.economics            # print the estimate and the measured numbers
+    python -m app.economics --write    # also update both blocks of docs/UNIT_ECONOMICS.md
 
 Only real model calls count. Generated history (seed.py --history) has no llm_calls rows,
 and its leads are excluded from the conversion rate.
@@ -49,6 +49,33 @@ def measure(s: Session) -> dict:
     }
 
 
+def estimate(a: dict, pricing: dict, model: str, catalogue_avg: float | None) -> dict:
+    """Same shape as measure(), from the token assumptions in config.yaml → economics.estimate.
+
+    Used until real conversations exist; the doc labels it as an estimate and the measured block replaces it.
+    """
+    e = a["estimate"]
+    turns = e["turns_per_conversation"]
+    chat_calls = turns * (1 + e["tool_rounds_per_turn"])
+    inp = chat_calls * e["chat_input_tokens_per_turn"] + turns * e["slots_input_tokens_per_turn"] + e["analyzer_input_tokens"]
+    out = chat_calls * e["chat_output_tokens_per_turn"] + turns * e["slots_output_tokens_per_turn"] + e["analyzer_output_tokens"]
+    price = pricing.get(model) or {"input": 0, "output": 0}
+    cost = (inp * price["input"] + out * price["output"]) / 1_000_000
+    return {
+        "conversations": 0, "leads": 0, "conversions": 0,
+        "conversion_rate": e["conversion_rate_pct"] / 100,
+        "calls_per_conversation": chat_calls + turns + 1,
+        "failed_calls_pct": None,
+        "input_tokens_per_conversation": inp,
+        "output_tokens_per_conversation": out,
+        "direct_cost_per_conversation_usd": cost,
+        "overhead_cost_per_conversation_usd": cost * e["overhead_pct"] / 100,
+        "avg_membership_value_inr": None,
+        "catalogue_avg_inr": catalogue_avg,
+        "estimate_model": model,
+    }
+
+
 def compute(m: dict, a: dict) -> dict:
     """Derived numbers; None where the measurement is missing."""
     fx = a["usd_to_inr"]
@@ -88,8 +115,16 @@ def _f(v, unit="", digits=2):
 def render(m: dict, d: dict, a: dict) -> str:
     rate = f"{100 * m['conversion_rate']:.1f}%" if m["conversion_rate"] is not None else "not measured yet"
     pc = d.get("per_conversion") or {}
+    if m.get("estimate_model"):
+        e = a["estimate"]
+        head = (f"Estimated for {m['estimate_model']} from `config.yaml` → `economics.estimate` "
+                f"({e['turns_per_conversation']} turns per conversation, {e['conversion_rate_pct']}% conversion assumed). "
+                "No real calls are involved; the measured block below replaces this.")
+        rate += " (assumed)"
+    else:
+        head = f"Measured from `llm_calls`: {m['conversations']} conversations, {m['leads']} leads, {m['conversions']} conversions."
     lines = [
-        f"Measured from `llm_calls`: {m['conversations']} conversations, {m['leads']} leads, {m['conversions']} conversions.",
+        head,
         "",
         "| Quantity | Value |", "|---|---|",
         f"| Avg model calls per conversation (A) | {_f(m['calls_per_conversation'], digits=1)} |",
@@ -115,28 +150,40 @@ def render(m: dict, d: dict, a: dict) -> str:
             f"at {r}% conversion, AI cost per conversion is ₹{v['total']:,.2f}" for r, v in sens.items() if v) + ".")
     else:
         lines.append("Sensitivity: not measured yet.")
-    lines += ["", "Assumptions used (config.yaml → `economics`): " + ", ".join(f"{k} = {v}" for k, v in a.items())]
+    shown = {k: v for k, v in a.items() if k != "estimate"}
+    lines += ["", "Assumptions used (config.yaml → `economics`): " + ", ".join(f"{k} = {v}" for k, v in shown.items())]
     return "\n".join(lines)
 
 
 START, END = "<!-- measured:start -->", "<!-- measured:end -->"
+EST_START, EST_END = "<!-- estimate:start -->", "<!-- estimate:end -->"
+
+
+def _replace_block(body: str, start: str, end: str, text: str) -> str:
+    return re.sub(f"{re.escape(start)}.*?{re.escape(end)}", lambda _: f"{start}\n{text}\n{end}", body, flags=re.S)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--write", action="store_true")
+    ap.add_argument("--write", action="store_true", help="update both blocks of docs/UNIT_ECONOMICS.md")
     args = ap.parse_args()
     from app.db import session_scope
 
-    a = settings.config()["economics"]
+    cfg = settings.config()
+    a = cfg["economics"]
     with session_scope() as s:
         m = measure(s)
-    text = render(m, compute(m, a), a)
-    print(text)
+    est = estimate(a, cfg["llm"]["pricing_per_million"], cfg["llm"]["primary"]["model"], m["catalogue_avg_inr"])
+    est_text = render(est, compute(est, a), a)
+    real = m["conversations"] and (m["direct_cost_per_conversation_usd"] or 0) > 0   # failed calls alone cost nothing
+    measured_text = render(m, compute(m, a), a) if real else (
+        "_Not measured yet: run real conversations (or `python -m evals.run`) with API keys, then `python -m app.economics --write`._")
+    print("## Estimate\n\n" + est_text + "\n\n## Measured\n\n" + measured_text)
     if args.write:
         doc = settings.ROOT / "docs" / "UNIT_ECONOMICS.md"
         body = doc.read_text(encoding="utf-8")
-        body = re.sub(f"{re.escape(START)}.*?{re.escape(END)}", f"{START}\n{text}\n{END}", body, flags=re.S)
+        body = _replace_block(body, EST_START, EST_END, est_text)
+        body = _replace_block(body, START, END, measured_text)
         doc.write_text(body, encoding="utf-8")
         print(f"\nUpdated {doc.relative_to(settings.ROOT)}")
 

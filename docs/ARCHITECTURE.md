@@ -8,7 +8,7 @@ One FastAPI app, one Postgres database, one agent loop with tool calling, a back
 flowchart TB
     subgraph Sources[Lead sources]
         Form[Web form / API<br/>POST /leads]
-        Seed[CSV / seed]
+        Seed[CSV import<br/>POST /leads/import · dashboard · seed]
     end
 
     subgraph API[FastAPI app · app/main.py]
@@ -63,7 +63,7 @@ flowchart TB
 | Follow-up worker | Due follow-ups, stop rules, message writing, lost after no response | `app/followups.py` |
 | Channels | Opt-out and consent gate on every send, outbox, test-inbox email | `app/channels.py` |
 | Metrics and report | Shared metrics; daily report with checked numbers | `app/metrics.py`, `app/report.py` |
-| Dashboard | Funnel, conversion, objections, queues, model ops, drill-down, reports, evals and review | `dashboard.py` |
+| Dashboard | Funnel, conversion (by segment, source, plan, and per-day trends), objections, queues, model ops (cost and calls per day), lead drill-down with CSV import and trial outcomes, reports, evals and review | `dashboard.py` |
 | Evals | Simulated customers, hard checks, judge, compare, review queue | `evals/` |
 | Config | Prices (`data/products.yaml`), rules, timing, models, assumptions (`config.yaml`) | |
 
@@ -124,7 +124,7 @@ Every send goes through `channels.send()`, which checks opt-out and consent and 
 | `followups` | Due time, channel, attempt, status, context used |
 | `outbox` | Every outbound message and whether it was simulated, delivered or blocked |
 | `escalations` | Human handoff queue |
-| `trials`, `payments` | Bookings and simulated payment links (paid = converted) |
+| `trials`, `payments` | Bookings with an outcome (`booked` → `attended` / `no_show` / `cancelled`, recorded by hand) and simulated payment links (paid = converted) |
 | `products` | Synced from `products.yaml`, with each row's discount limit |
 | `kb_chunks` | Knowledge-base sections and embeddings (pgvector on Postgres) |
 | `llm_calls` | Every model call: purpose, model, tokens, latency, cost, success, error |
@@ -134,4 +134,6 @@ Every send goes through `channels.send()`, which checks opt-out and consent and 
 
 ## Deployment
 
-One Docker image runs either the API or the dashboard (`APP_ROLE`), both pointing at the same Postgres. `render.yaml` defines the API, the dashboard and the database. A `DEMO_PASSWORD` protects every page on the public URL. On first start against an empty database the API seeds demo data.
+One Docker image runs either the API or the dashboard (`APP_ROLE`), both pointing at the same Postgres (Neon, free tier, with pgvector). `render.yaml` defines the two Render web services; `DATABASE_URL` is pasted in as a secret. A `DEMO_PASSWORD` protects every page on the public URL. On first start against an empty database the API seeds demo data.
+
+Two things are specific to hosted Postgres and are handled in `app/db.py`: connections are pinged before use because Neon suspends an idle database, and every `String(n)` value is clipped to its column length before a flush, because Postgres rejects over-long values that SQLite silently accepts. The whole test suite runs on Postgres with `TEST_DATABASE_URL` (see README).

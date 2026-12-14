@@ -7,9 +7,8 @@ from sqlalchemy.orm import Session
 
 from app import agent, analyzer, channels, clock, followups, settings
 from app.catalog import sync_products
-from app.db import init_db, make_engine
 from app.models import AppState, Conversation, Escalation, Followup, Lead, Message, Outbox, Trial, utcnow
-from tests.conftest import FakeRouter, say
+from tests.conftest import FakeRouter, fresh_engine, say
 
 ANALYSIS = {
     "summary": "Wants weight loss classes, liked Elite but found it expensive.",
@@ -23,8 +22,7 @@ FOLLOWUP = {"subject": "Still thinking about Elite?", "body": "Hi Asha, a free c
 
 @pytest.fixture
 def s():
-    eng = make_engine("sqlite://")
-    init_db(eng)
+    eng = fresh_engine()
     with Session(eng) as session:
         sync_products(session)
         yield session
@@ -224,3 +222,59 @@ def test_clock_offset_persists(s):
     clock.set_offset.__globals__["_offset"] = timedelta(0)
     clock.load(s)
     assert clock.offset_hours() == 30 and s.get(AppState, clock.KEY).value == "30"
+
+
+def test_trial_outcome_changes_the_followup(s):
+    """Attended → next-day follow-up that asks how it went; no-show → rebook offer in two hours; generic one replaced."""
+    lead = make_lead(s, status="trial_booked", email="trial@example.com", phone="+91 90000 00077")
+    trial = Trial(lead_id=lead.id, slot="Saturday 7 AM", centre_area="Koramangala", status="booked")
+    generic = Followup(lead_id=lead.id, due_at=utcnow() + timedelta(hours=24), channel="whatsapp", reason="deciding", attempt_no=1)
+    s.add_all([trial, generic])
+    s.flush()
+
+    fu = followups.set_trial_outcome(s, trial, "attended")
+    assert trial.status == "attended" and trial.outcome_at is not None and lead.status == "trial_booked"   # funnel stage unchanged
+    assert generic.status == "cancelled" and "trial attended" in generic.context_json["stopped"]
+    assert fu.reason == "trial attended" and 23 <= (clock.aware(fu.due_at) - utcnow()).total_seconds() / 3600 <= 24
+    subject, body, source = followups.compose(s, FakeRouter([]), lead, fu, "whatsapp", followups._context(s, lead))
+    assert source == "template" and "how did it go" in body.lower() and "free session" not in body.lower()
+
+    trial2 = Trial(lead_id=lead.id, slot="Sunday 8 AM", status="booked")
+    s.add(trial2)
+    s.flush()
+    fu2 = followups.set_trial_outcome(s, trial2, "no_show")
+    assert fu.status == "cancelled" and fu2.reason == "trial no_show"
+    assert (clock.aware(fu2.due_at) - utcnow()).total_seconds() / 3600 <= 2.01
+    _, body2, _ = followups.compose(s, FakeRouter([]), lead, fu2, "whatsapp", followups._context(s, lead))
+    assert "rebook" in body2.lower() and "missed you" in body2.lower()
+    ctx = followups._context(s, lead)
+    assert ctx["trial"].startswith("missed") and ctx["trial_status"] == "no_show"
+
+    with pytest.raises(ValueError):
+        followups.set_trial_outcome(s, trial2, "bogus")
+    assert followups.set_trial_outcome(s, trial2, "cancelled") is None and trial2.status == "cancelled"
+
+
+def test_trial_outcome_endpoint(s, monkeypatch):
+    import base64
+    from fastapi.testclient import TestClient
+    monkeypatch.setattr(settings, "DEMO_PASSWORD", "pw")
+    monkeypatch.setattr(settings, "SCHEDULER_ENABLED", False)
+    from app.main import app
+    auth = {"Authorization": "Basic " + base64.b64encode(b"x:pw").decode()}
+    with TestClient(app) as c:
+        lead = c.post("/leads", json={"name": "Trial Outcome", "email": "outcome@example.com", "consent_channels": ["web", "email"]},
+                      headers=auth).json()["id"]
+        from app.db import session_scope
+        with session_scope() as db:
+            t = Trial(lead_id=lead, slot="Monday 7 PM", status="booked")
+            db.add(t)
+            db.flush()
+            tid = t.id
+        assert c.post(f"/trials/{tid}/outcome", json={"status": "late"}, headers=auth).status_code == 400
+        assert c.post("/trials/999999/outcome", json={"status": "attended"}, headers=auth).status_code == 404
+        r = c.post(f"/trials/{tid}/outcome", json={"status": "attended"}, headers=auth)
+        assert r.status_code == 200 and r.json()["status"] == "attended" and r.json()["followup_reason"] == "trial attended"
+        detail = c.get(f"/leads/{lead}", headers=auth).json()
+        assert detail["trials"][0]["status"] == "attended" and detail["trials"][0]["outcome_at"]
+        assert any(f["reason"] == "trial attended" and f["status"] == "pending" for f in detail["followups"])

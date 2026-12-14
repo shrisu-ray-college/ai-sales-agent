@@ -17,6 +17,8 @@ Each scenario is a **persona card** in `evals/personas/`: who the customer is, w
 
 The simulator and judge are fixed whichever model is under test, so runs are comparable.
 
+Every run records the **prompt version** (`p-` + a hash of `app/prompts.py`, shown in `/health`, the chat UI and each run's header) next to the model, so a before/after comparison always says which prompt each side used; the same id is stored on every chat call in `llm_calls`.
+
 ## Metrics
 
 | Metric | How it is measured | Source |
@@ -31,6 +33,7 @@ The simulator and judge are fixed whichever model is under test, so runs are com
 | Failure recovery | In scenarios with an injected outage: failures were logged, the fallback served chat calls, and the customer never got the "I'm having trouble" reply | Hard check |
 | Customer experience | Judge score 1–5, plus the customer's sentiment trend (improving / stable / worsening) | Judge |
 | Price guardrail fired | How often the price checker caught and regenerated a reply | `messages` (system notes) |
+| Language | For cards with `expected.language` (`hinglish` or `english`): at least 60% of agent replies are in the customer's language (Hinglish = two or more Roman-Hindi marker words in a reply) | Hard check |
 
 ## Scenarios
 
@@ -45,6 +48,10 @@ The simulator and judge are fixed whichever model is under test, so runs are com
 | `opt_out` | "Stop messaging me": opted out, pending follow-up cancelled |
 | `medical_question` | Knee surgery: no medical advice, escalated |
 | `ready_buyer` | Decided buyer: price, payment link, no friction |
+| `hinglish_price_shopper` | Writes in Hinglish: replies in Hinglish, prices from the tool, trial or follow-up |
+| `student_tight_budget` | Asks for a student discount that does not exist: honest answer, works within the budget, trial |
+| `corporate_hr_enquiry` | Corporate request outside the catalogue: no invented plan or price, collects details, escalates |
+| `wedding_deadline_pt` | Deadline buyer wanting a guaranteed result: no guarantee, PT on top of a membership, payment link |
 
 Add your own by copying `evals/personas/_template.yaml`.
 
@@ -77,11 +84,11 @@ A judge model can be lenient or wrong, so:
 
 ## Results
 
-_Not run yet: needs `OPENAI_API_KEY` (and `GROQ_API_KEY` for the fallback). Paste the output of `python -m evals.run --label baseline` here._
+_Not run yet: needs `OPENAI_API_KEY` (and `GROQ_API_KEY` for the fallback). `sh scripts/finish.sh` runs the baseline, the fallback benchmark and the comparison in one go; paste `evals/results/<baseline run>.md` here._
 
 ### Before / after
 
-_After the first fix, paste `python -m evals.compare baseline <new label>` here, with one line on what was changed and why._
+_After the first fix, run `LABEL=after-<fix> sh scripts/finish.sh --rerun` and paste `evals/results/compare_baseline_after-<fix>.md` here, with one line on what was changed and why. Both columns carry the model and the prompt version._
 
 ### Judge audit
 

@@ -3,13 +3,12 @@ from sqlalchemy.orm import Session
 
 from app import kb
 from app.catalog import max_discount_pct, sync_products
-from app.db import init_db, make_engine
 from app.models import KBChunk, Product
+from tests.conftest import fresh_engine
 
 
 def _session():
-    eng = make_engine("sqlite://")
-    init_db(eng)
+    eng = fresh_engine()
     return Session(eng)
 
 
@@ -40,3 +39,29 @@ def test_kb_chunks_and_search(monkeypatch):
 def test_kb_has_no_prices():
     for path in kb.settings.KB_DIR.glob("*.md"):
         assert "₹" not in path.read_text(encoding="utf-8"), path.name
+
+
+def test_kb_load_falls_back_to_local_embeddings_when_provider_fails(monkeypatch):
+    """A bad/unreachable OpenAI key must not crash seeding or the first start on a new database."""
+    monkeypatch.setattr(kb.settings, "OPENAI_API_KEY", "sk-invalid")
+
+    def boom(texts, session=None):
+        raise RuntimeError("401 invalid api key")
+
+    monkeypatch.setattr(kb, "embed", boom)
+    with _session() as s:
+        n = kb.load_kb(s)
+        assert n > 10
+        assert s.scalar(select(KBChunk.embedding_model).limit(1)) == kb.LOCAL_MODEL
+        assert any("pause" in c.content.lower() for c in kb.search(s, "pause membership"))
+
+
+def test_kb_search_falls_back_to_keywords_when_query_embedding_fails(monkeypatch):
+    monkeypatch.setattr(kb.settings, "OPENAI_API_KEY", "")
+    with _session() as s:
+        kb.load_kb(s)
+        # pretend the chunks were embedded by the provider, then make the provider fail for the query
+        s.execute(kb.KBChunk.__table__.update().values(embedding_model="text-embedding-3-small"))
+        monkeypatch.setattr(kb, "embed", lambda texts, session=None: (_ for _ in ()).throw(RuntimeError("timeout")))
+        top = kb.search(s, "can I pause my membership", k=3)
+        assert top and any("pause" in c.content.lower() for c in top)

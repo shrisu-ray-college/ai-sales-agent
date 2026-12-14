@@ -32,7 +32,8 @@ def _delta(a, b):
 
 def compare_rows(a: list[EvalRun], b: list[EvalRun]) -> str:
     ma, mb = a[0].scores_json["run_metrics"], b[0].scores_json["run_metrics"]
-    head = (f"| Metric | {a[0].label} ({a[0].model}) | {b[0].label} ({b[0].model}) | Change |\n|---|---|---|---|\n")
+    tag = lambda r: f"{r.label} ({r.model}, prompt {r.prompt_version or '?'})"  # noqa: E731
+    head = (f"| Metric | {tag(a[0])} | {tag(b[0])} | Change |\n|---|---|---|---|\n")
     body = "".join(f"| {name} | {ma.get(k)} | {mb.get(k)} | {_delta(ma.get(k), mb.get(k))} |\n" for k, name in METRIC_ROWS)
     pa, pb = {r.scenario: r for r in a}, {r.scenario: r for r in b}
     scen = "\n| Scenario | " + a[0].label + " | " + b[0].label + " |\n|---|---|---|\n"

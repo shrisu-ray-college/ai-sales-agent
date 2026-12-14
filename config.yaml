@@ -71,6 +71,12 @@ opt_out_phrases:
   - remove my number
   - leave me alone
 
+# Protects model credits on a public URL (on top of the demo password). Sliding one-minute windows,
+# in memory per process; 429 with Retry-After when exceeded. Set a value to 0 to turn that limit off.
+rate_limit:
+  chat_per_lead_per_minute: 12
+  chat_total_per_minute: 60
+
 llm:
   primary:
     provider: openai
@@ -111,11 +117,26 @@ evals:
   # Real conversations with a judge customer-experience score at or below this go to the review queue.
   review_cx_at_most: 2
 
-# Unit economics assumptions (docs/UNIT_ECONOMICS.md). Edit to your own numbers; they are labelled as assumptions.
+# Unit economics assumptions (docs/UNIT_ECONOMICS.md). Every number here is an assumption and is labelled as
+# one in the doc; the measured inputs (tokens, calls, cost) come from llm_calls.
 economics:
-  usd_to_inr: 84
-  infra_inr_per_month: 2100          # hosting + database; Render free tier is 0, a paid starter setup is about this
-  leads_per_month: 1000              # volume used for infra cost per conversion
-  sdr_monthly_cost_inr: 35000        # one inside-sales rep, salary + overheads
-  sdr_conversions_per_month: 45      # memberships one rep closes in a month
+  usd_to_inr: 86                     # approximate rate in Dec 2026; check the day's rate before quoting the doc
+  infra_inr_per_month: 2900          # paid setup that never sleeps: 2 Render Starter services (7 USD each) + Neon Launch (19 USD) = 33 USD;
+                                     # the free tiers used for the demo cost 0
+  leads_per_month: 1000              # inbound leads for a cluster of 3-4 centres: website form, Instagram and Google ads, walk-in forms
+  sdr_monthly_cost_inr: 38000        # one membership sales executive, Delhi NCR: about 25,000 fixed + 8,000 incentives + 5,000 seat, phone, manager time
+  sdr_conversions_per_month: 40      # that rep works about 300 leads a month at a 12-15% close rate
   sensitivity_conversion_rates_pct: [12, 8, 5]
+  # Pre-measurement estimate (docs/UNIT_ECONOMICS.md -> "Estimate"). Token figures are per model call, sized from
+  # the prompt and tool schemas; replaced by measured numbers from llm_calls as soon as real chats exist.
+  estimate:
+    turns_per_conversation: 6
+    chat_input_tokens_per_turn: 2600  # system prompt + tool schemas + history window
+    chat_output_tokens_per_turn: 160
+    tool_rounds_per_turn: 0.6         # extra chat call whenever the model calls a tool (prices, trial, link)
+    slots_input_tokens_per_turn: 650  # slot extraction, one JSON call per customer message
+    slots_output_tokens_per_turn: 60
+    analyzer_input_tokens: 1800       # one call per conversation at the end
+    analyzer_output_tokens: 300
+    overhead_pct: 10                  # follow-ups, embeddings and daily reports, as a share of conversation cost
+    conversion_rate_pct: 8            # paid links / leads that chatted; the sensitivity line shows 12 / 8 / 5

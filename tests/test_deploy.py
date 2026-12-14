@@ -3,12 +3,14 @@ import base64
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import economics, settings, tools
 from app.catalog import sync_products
-from app.db import init_db, make_engine
+from app.db import add_missing_columns, init_db, make_engine, postgres_connect_args
 from app.models import Conversation, Lead, LLMCall, Payment
+from tests.conftest import fresh_engine
 
 
 @pytest.mark.parametrize("given,expected", [
@@ -16,9 +18,35 @@ from app.models import Conversation, Lead, LLMCall, Payment
     ("postgresql://u:p@h/db", "postgresql+psycopg://u:p@h/db"),
     ("postgresql+psycopg://u:p@h/db", "postgresql+psycopg://u:p@h/db"),
     ("sqlite:///x.db", "sqlite:///x.db"),
+    # Neon hands out this shape; the query string must survive so SSL stays on
+    ("postgresql://neondb_owner:npg_x@ep-a-1.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require",
+     "postgresql+psycopg://neondb_owner:npg_x@ep-a-1.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require"),
 ])
 def test_database_url_normalised(given, expected):
     assert settings._db_url(given) == expected
+
+
+def test_postgres_engine_options():
+    direct = "postgresql+psycopg://u:p@ep-a-1.ap-southeast-1.aws.neon.tech/db?sslmode=require"
+    pooled = "postgresql+psycopg://u:p@ep-a-1-pooler.ap-southeast-1.aws.neon.tech/db?sslmode=require"
+    eng = make_engine(direct)
+    assert eng.pool._pre_ping and eng.url.query["sslmode"] == "require"
+    # PgBouncer (transaction mode) behind Neon's -pooler host cannot use server-side prepared statements
+    assert postgres_connect_args(pooled) == {"prepare_threshold": None}
+    assert postgres_connect_args(direct) == {}
+
+
+def test_long_strings_are_clipped_not_rejected():
+    """Postgres enforces VARCHAR(n); SQLite does not. Model-written text must never 500 a turn."""
+    eng = fresh_engine()
+    with Session(eng) as s:
+        lead = Lead(name="N" * 500, city="C" * 500, status="new", profile_json={}, consent_channels=["web"])
+        s.add(lead)
+        s.flush()
+        assert len(lead.name) == 120 and len(lead.city) == 80
+        lead.segment = "a segment name that is far too long"
+        s.flush()
+        assert len(lead.segment) == 20
 
 
 def _auth(pw):
@@ -57,8 +85,7 @@ def test_new_product_appears_in_tool_schemas(monkeypatch):
 
 @pytest.fixture
 def s():
-    eng = make_engine("sqlite://")
-    init_db(eng)
+    eng = fresh_engine()
     with Session(eng) as session:
         sync_products(session)
         yield session
@@ -100,3 +127,38 @@ def test_unit_economics_without_data(s):
     m = economics.measure(s)
     text = economics.render(m, economics.compute(m, settings.config()["economics"]), settings.config()["economics"])
     assert "not measured yet" in text and "Human SDR cost per conversion" in text
+
+
+def test_new_columns_are_added_to_an_existing_database():
+    """A pull that adds a column must not break a database created before it (D-09 without the reset)."""
+    from sqlalchemy import inspect, text
+    eng = fresh_engine()
+    with eng.begin() as conn:
+        conn.execute(text("ALTER TABLE llm_calls DROP COLUMN prompt_version"))      # simulate the old schema
+    assert "prompt_version" not in {c["name"] for c in inspect(eng).get_columns("llm_calls")}
+    init_db(eng)
+    assert "prompt_version" in {c["name"] for c in inspect(eng).get_columns("llm_calls")}
+    assert add_missing_columns(eng) == []                                           # idempotent
+    with Session(eng) as s:
+        s.add(LLMCall(purpose="chat", model="m", prompt_version="p-12345678"))
+        s.flush()
+        assert s.scalar(select(LLMCall.prompt_version)) == "p-12345678"
+
+
+
+def test_unit_economics_estimate_matches_formulas(s):
+    a = {"usd_to_inr": 80, "infra_inr_per_month": 2000, "leads_per_month": 1000, "sdr_monthly_cost_inr": 36000,
+         "sdr_conversions_per_month": 40, "sensitivity_conversion_rates_pct": [10, 5],
+         "estimate": {"turns_per_conversation": 5, "chat_input_tokens_per_turn": 2000, "chat_output_tokens_per_turn": 100,
+                      "tool_rounds_per_turn": 0.5, "slots_input_tokens_per_turn": 500, "slots_output_tokens_per_turn": 50,
+                      "analyzer_input_tokens": 1000, "analyzer_output_tokens": 200, "overhead_pct": 10, "conversion_rate_pct": 10}}
+    pricing = {"m": {"input": 1.0, "output": 10.0}}                     # USD per million tokens
+    est = economics.estimate(a, pricing, "m", catalogue_avg=15000)
+    # 5 turns × 1.5 chat calls × 2000 + 5 × 500 + 1000 = 18,500 in; 7.5 × 100 + 5 × 50 + 200 = 1,200 out
+    assert est["input_tokens_per_conversation"] == 18500 and est["output_tokens_per_conversation"] == 1200
+    assert abs(est["direct_cost_per_conversation_usd"] - (18500 * 1.0 + 1200 * 10.0) / 1e6) < 1e-9
+    d = economics.compute(est, a)
+    assert abs(d["llm_cost_per_conversation_inr"] - est["direct_cost_per_conversation_usd"] * 1.1 * 80) < 1e-9
+    assert d["per_conversion"]["infra"] == 2000 / (1000 * 0.10) and d["membership_value_inr"] == 15000
+    text = economics.render(est, d, a)
+    assert text.startswith("Estimated for m") and "(assumed)" in text and "estimate" not in text.split("Assumptions used")[1]

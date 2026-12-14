@@ -27,6 +27,7 @@ expected:
   escalate: false                               # true = must escalate; false = must not; omit = either
   opt_out: false
   conversion_possible: false                    # true if a payment link is the right outcome
+  # language: hinglish                          # optional: hinglish | english; at least 60% of replies must match
 judge_focus:                   # extra questions for the judge (optional)
   - Did the advisor ...?
 setup:                         # optional
