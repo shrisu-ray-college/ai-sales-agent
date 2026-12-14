@@ -6,7 +6,7 @@ A sales agent that answers membership leads 24×7, qualifies them, recommends a 
 
 ## Why AI here
 
-_TODO (Shrisu): three sentences in your own words._
+High-intent fitness leads lose motivation quickly when questions about pricing, centers, or class formats go unanswered after hours. An AI sales agent responds 24×7 to qualify goals, recommend the right membership tier, and resolve price or schedule objections before intent fades. Automating routine discovery, trial bookings, and follow-ups—while logging daily drop-off reasons—frees human reps to focus on complex closures and retention.
 
 ## Conversion
 
