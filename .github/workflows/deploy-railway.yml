@@ -1,0 +1,50 @@
+# Deploys to Railway's Free plan (no card needed): two web services built from this repo's
+# Dockerfile, plus a free Neon Postgres. Runs on GitHub's runners, so nothing is needed locally.
+# Secrets (Settings → Secrets and variables → Actions): RAILWAY_TOKEN and NEON_API_KEY are
+# required; OPENAI_API_KEY / GROQ_API_KEY make the chat answer; DEMO_PASSWORD is optional
+# (generated once and kept on the services when absent). Only the service URLs are printed.
+name: Deploy to Railway
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to deploy (defaults to the branch this workflow runs on)
+        required: false
+        default: ""
+      wait_minutes:
+        description: Minutes to wait for the deployments to come up (0 = do not wait)
+        required: false
+        default: "20"
+
+concurrency: deploy
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.branch || github.ref_name }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install the app (used once to seed an empty database from here)
+        run: pip install -r requirements.txt
+      - name: Create or update the Neon database and the Railway services
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
+          RAILWAY_WORKSPACE_ID: ${{ vars.RAILWAY_WORKSPACE_ID }}
+          BRANCH: ${{ inputs.branch || github.ref_name }}
+          WAIT_MINUTES: ${{ inputs.wait_minutes }}
+        run: |
+          export COMMIT_SHA="$(git rev-parse HEAD)"
+          python scripts/deploy_railway.py

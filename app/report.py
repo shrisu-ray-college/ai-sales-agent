@@ -230,15 +230,20 @@ def generate(s: Session, router: Router, end: datetime | None = None, hours: int
     tz = ZoneInfo(settings.config()["business"]["timezone"])
     stamp = clock.aware(end).astimezone(tz).strftime("%Y-%m-%d_%H%M")
     path = settings.ROOT / "reports" / f"daily_{stamp}.md"
-    path.parent.mkdir(exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    try:
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        file_path = path.relative_to(settings.ROOT).as_posix()
+    except OSError as exc:                  # read-only or foreign-owned filesystem: the database copy is the record
+        print(f"report file not written ({exc}); stored in the database only")
+        file_path = None
 
     status = None
     if email:
         status, _err = channels.send_test_inbox_email(f"Daily sales report · {_ist(end)}", text, html)
     report = Report(period_start=start, period_end=end, markdown=text, html=html, narrative_source=source,
                     metrics_json=json.loads(json.dumps(m, default=str)), email_status=status,
-                    file_path=path.relative_to(settings.ROOT).as_posix())
+                    file_path=file_path)
     s.add(report)
     s.flush()
     return report
