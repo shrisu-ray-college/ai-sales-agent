@@ -107,17 +107,32 @@ With Docker (Postgres + pgvector, API and dashboard): `docker compose up -d --bu
 
 ## Deploy
 
+Two small web services (API with the chat UI, and the dashboard — one Docker image, `APP_ROLE` picks the process) and a free Neon Postgres. Pick the same region for all three (Singapore): seeding and every chat turn make many small queries, and a cross-region database makes each one slow.
+
+### Railway (free plan, no card) — hands-off
+
+Railway's Free plan ($0, no payment method, $5 of usage a month, services sleep when idle) runs both services from this repository. Everything is done by a GitHub Actions workflow, so nothing is installed locally:
+
+1. Sign in at [railway.com](https://railway.com) with GitHub. Click **New Project → GitHub Repo → Configure GitHub App** and give Railway access to this repository (you can stop there; the workflow creates the project).
+2. Create an **account token** at railway.com/account/tokens (workspace: *No workspace*).
+3. Add repository secrets (Settings → Secrets and variables → Actions): `RAILWAY_TOKEN`, `NEON_API_KEY` (Neon → Account settings → API keys, personal key), and the model keys `OPENAI_API_KEY` / `GROQ_API_KEY`. `DEMO_PASSWORD` is optional: when absent, a random one is generated on the first run and kept on the services (read it under the `api` service → Variables).
+4. Run the **Deploy to Railway** workflow (Actions tab, or `gh workflow run deploy-railway.yml --ref main`).
+
+The workflow creates the Neon project in Singapore, seeds it with the demo data, creates the Railway project `sales-agent` with the `api` and `dashboard` services (Dockerfile build, health checks, variables, `*.up.railway.app` domains), waits for the deployments and prints the two URLs in its summary. Re-running it updates the variables and the branch and redeploys; it never reseeds a database that already has leads. The same script runs from a laptop: `python scripts/deploy_railway.py` with the variables listed at the top of the file.
+
+### Render (needs a card on file) — button or hands-off
+
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/shrisu-ray-college/ai-sales-agent)
 
-The button reads `render.yaml` from the default branch and creates both services; it asks for `DATABASE_URL` (the Neon string from step 1), `DEMO_PASSWORD` and the model keys. The steps below are the same thing done by hand.
+Render asks for a payment card before it creates any service, free ones included (a $1 authorisation that is reversed; the free plan stays free). With that in place, the button reads `render.yaml` from the default branch and creates both services; it asks for `DATABASE_URL` (the Neon string from step 1 below), `DEMO_PASSWORD` and the model keys.
 
-**Hands-off alternative:** add `RENDER_API_KEY` (scoped key: Services read & write, environment variables read & write, Deploys run, Workspaces read), `NEON_API_KEY` (personal key) and the model keys `OPENAI_API_KEY` / `GROQ_API_KEY` as repository secrets (Settings → Secrets and variables → Actions) and run the **Deploy** workflow (Actions tab, or `gh workflow run deploy.yml`). `DEMO_PASSWORD` is optional: when absent, a random one is generated on the first run and kept on the Render services (read it under the service's Environment tab). It creates the Neon project in Singapore, both Render services with their environment, waits for the first deploy and prints the URLs; re-running updates env vars and the branch. The same script runs from a laptop: `python scripts/deploy.py` with those variables set.
+**Hands-off alternative:** add `RENDER_API_KEY` (scoped key: Services read & write, environment variables read & write, Deploys run, Workspaces read), `NEON_API_KEY` and the model keys as repository secrets and run the **Deploy** workflow (`gh workflow run deploy.yml`). It creates the Neon project, both Render services with their environment, waits for the first deploy and prints the URLs; `DEMO_PASSWORD` is handled as above. From a laptop: `python scripts/deploy.py`.
 
-Two free Render web services (API and dashboard, one Docker image) and a free Neon Postgres. Pick the same region for all three (Singapore); seeding and every chat turn make many small queries, and a cross-region database makes each one slow.
+### By hand, on Render or any Docker host
 
 **1. Database (Neon).** Sign in at neon.tech → New project → region Singapore. Copy the connection string (`postgresql://...neon.tech/neondb?sslmode=require...`). Either the direct or the pooled (`-pooler`) string works. Nothing else to set up: the API creates the `vector` extension and the tables on first start.
 
-**2. API service (Render).** New → Web Service → this repo → Runtime **Docker**, region Singapore, plan Free, health check path `/health`. Environment:
+**2. API service.** New → Web Service → this repo → Runtime **Docker**, region Singapore, plan Free, health check path `/health`. Environment:
 
 | Key | Value |
 |---|---|
@@ -132,13 +147,11 @@ Deploy, then open `/health`: it should show 16 products, 150 leads and both keys
 
 **3. Dashboard service.** Same steps, same `DATABASE_URL` and `DEMO_PASSWORD`, with `APP_ROLE=dashboard`, `SCHEDULER_ENABLED=0`, health check path `/_stcore/health`. The dashboard reads the same database; it does not need the model keys unless you generate reports from it.
 
-Or use the blueprint: New → Blueprint → this repo (`render.yaml` defines both services; it asks for the secrets).
+On Render you can also use the blueprint: New → Blueprint → this repo (`render.yaml` defines both services; it asks for the secrets). On any other Docker host: build the `Dockerfile`; set `APP_ROLE`, `PORT`, `DATABASE_URL` (Postgres with the `vector` extension available) and the same secrets.
 
-**4. Keep it awake.** Free instances sleep after 15 idle minutes, which stops the in-process follow-up worker and the 21:00 report until the next request. A free cron ping fixes that: at [cron-job.org](https://cron-job.org) (or any uptime monitor) add a GET to `https://<api-url>/health` every 10 minutes, and another to `https://<dashboard-url>/_stcore/health`. `/health` needs no password. While awake, the scheduler runs follow-ups every 5 minutes on its own. Turn the pings off after the evaluation: a database that is queried every few minutes never suspends, and Neon's free plan meters compute hours.
+**4. Keep it awake.** Free instances sleep when idle (Railway after a few minutes without traffic, Render after 15), which stops the in-process follow-up worker and the 21:00 report until the next request. A free cron ping fixes that: at [cron-job.org](https://cron-job.org) (or any uptime monitor) add a GET to `https://<api-url>/health` every 10 minutes, and another to `https://<dashboard-url>/_stcore/health`. `/health` needs no password. While awake, the scheduler runs follow-ups every 5 minutes on its own. Turn the pings off after the evaluation: a database that is queried every few minutes never suspends, Neon's free plan meters compute hours, and Railway's $5 of monthly usage goes further when the services sleep.
 
 **5. Check from a phone.** Open the API URL (chat UI) and the dashboard URL, log in with the demo password (any user name), send one message, open the Trace link. Then put both URLs at the top of this README.
-
-**Railway or any Docker host:** build the `Dockerfile`; set `APP_ROLE=api` or `APP_ROLE=dashboard`, `PORT`, `DATABASE_URL` (Postgres with the `vector` extension available) and the same secrets.
 
 ## Configuration: where to change things
 
