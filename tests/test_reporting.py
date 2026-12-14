@@ -9,9 +9,8 @@ from sqlalchemy.orm import Session
 import seed
 from app import llm, metrics, report, settings
 from app.catalog import sync_products
-from app.db import init_db, make_engine
 from app.models import Conversation, Lead, LLMCall, Message, Payment, Report, Trial, utcnow
-from tests.conftest import FakeRouter
+from tests.conftest import FakeRouter, fresh_engine
 
 GOOD = """## What happened
 - 3 leads, 1 converted.
@@ -25,8 +24,7 @@ GOOD = """## What happened
 
 @pytest.fixture
 def s():
-    eng = make_engine("sqlite://")
-    init_db(eng)
+    eng = fresh_engine()
     with Session(eng) as session:
         sync_products(session)
         yield session

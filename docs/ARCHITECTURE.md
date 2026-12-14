@@ -8,7 +8,7 @@ One FastAPI app, one Postgres database, one agent loop with tool calling, a back
 flowchart TB
     subgraph Sources[Lead sources]
         Form[Web form / API<br/>POST /leads]
-        Seed[CSV / seed]
+        Seed[CSV import<br/>POST /leads/import · dashboard · seed]
     end
 
     subgraph API[FastAPI app · app/main.py]
@@ -134,4 +134,6 @@ Every send goes through `channels.send()`, which checks opt-out and consent and 
 
 ## Deployment
 
-One Docker image runs either the API or the dashboard (`APP_ROLE`), both pointing at the same Postgres. `render.yaml` defines the API, the dashboard and the database. A `DEMO_PASSWORD` protects every page on the public URL. On first start against an empty database the API seeds demo data.
+One Docker image runs either the API or the dashboard (`APP_ROLE`), both pointing at the same Postgres (Neon, free tier, with pgvector). `render.yaml` defines the two Render web services; `DATABASE_URL` is pasted in as a secret. A `DEMO_PASSWORD` protects every page on the public URL. On first start against an empty database the API seeds demo data.
+
+Two things are specific to hosted Postgres and are handled in `app/db.py`: connections are pinged before use because Neon suspends an idle database, and every `String(n)` value is clipped to its column length before a flush, because Postgres rejects over-long values that SQLite silently accepts. The whole test suite runs on Postgres with `TEST_DATABASE_URL` (see README).

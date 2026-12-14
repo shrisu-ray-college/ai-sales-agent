@@ -7,9 +7,8 @@ from sqlalchemy.orm import Session
 
 from app import agent, analyzer, channels, clock, followups, settings
 from app.catalog import sync_products
-from app.db import init_db, make_engine
 from app.models import AppState, Conversation, Escalation, Followup, Lead, Message, Outbox, Trial, utcnow
-from tests.conftest import FakeRouter, say
+from tests.conftest import FakeRouter, fresh_engine, say
 
 ANALYSIS = {
     "summary": "Wants weight loss classes, liked Elite but found it expensive.",
@@ -23,8 +22,7 @@ FOLLOWUP = {"subject": "Still thinking about Elite?", "body": "Hi Asha, a free c
 
 @pytest.fixture
 def s():
-    eng = make_engine("sqlite://")
-    init_db(eng)
+    eng = fresh_engine()
     with Session(eng) as session:
         sync_products(session)
         yield session

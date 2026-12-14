@@ -3,8 +3,13 @@
 Each "## " section of a markdown file is one chunk. Embeddings come from OpenAI
 when OPENAI_API_KEY is set; otherwise a local hashing embedding is used so the
 app still works offline (lower quality, fine for a demo KB of a few dozen chunks).
+
+The embeddings provider is never allowed to take the agent down: if it fails while
+loading, the KB is embedded locally (and re-embedded on the next /admin/reload); if
+it fails while searching, chunks are ranked by keyword overlap instead.
 """
 import hashlib
+import logging
 import math
 import re
 import time
@@ -16,6 +21,7 @@ from app import settings
 from app.models import KBChunk, LLMCall
 
 LOCAL_MODEL = "local-hash-v1"
+log = logging.getLogger("sales_agent")
 
 
 def chunk_markdown(text: str) -> list[str]:
@@ -60,7 +66,12 @@ def load_kb(session: Session) -> int:
     for path in sorted(settings.KB_DIR.glob("*.md")):
         for chunk in chunk_markdown(path.read_text(encoding="utf-8")):
             rows.append((path.stem, chunk))
-    vectors, model = embed([c for _, c in rows], session) if rows else ([], LOCAL_MODEL)
+    try:
+        vectors, model = embed([c for _, c in rows], session) if rows else ([], LOCAL_MODEL)
+    except Exception as exc:  # noqa: BLE001 - provider error must not stop seeding/startup
+        log.warning("embeddings provider failed (%s: %s); using local embeddings until the next reload", type(exc).__name__, exc)
+        dim = settings.config()["embeddings"]["dim"]
+        vectors, model = [_local_embed(c, dim) for _, c in rows], LOCAL_MODEL
     session.execute(delete(KBChunk))
     for (source, content), vec in zip(rows, vectors):
         session.add(KBChunk(source=source, content=content, embedding_model=model, embedding=vec))
@@ -75,6 +86,14 @@ def cosine_distance_pg(qvec: list[float]):
     return KBChunk.embedding.op("<=>", return_type=Float)(bindparam("qvec", qvec, type_=Vector(len(qvec))))
 
 
+def keyword_search(session: Session, query: str, k: int = 3) -> list[KBChunk]:
+    """Fallback ranking by query-word overlap, used when the query cannot be embedded."""
+    words = set(re.findall(r"[a-z0-9]+", query.lower())) - {"the", "a", "an", "is", "i", "to", "of", "my", "can", "do"}
+    chunks = list(session.scalars(select(KBChunk)))
+    scored = sorted(chunks, key=lambda c: -sum(1 for w in words if w in c.content.lower()))
+    return scored[:k]
+
+
 def search(session: Session, query: str, k: int = 3) -> list[KBChunk]:
     """Top-k chunks by cosine similarity."""
     model = session.scalar(select(KBChunk.embedding_model).limit(1))
@@ -83,7 +102,11 @@ def search(session: Session, query: str, k: int = 3) -> list[KBChunk]:
     if model == LOCAL_MODEL:
         qvec = _local_embed(query, settings.config()["embeddings"]["dim"])
     else:
-        qvec = embed([query], session)[0][0]
+        try:
+            qvec = embed([query], session)[0][0]
+        except Exception as exc:  # noqa: BLE001 - fall back to keywords rather than fail the turn
+            log.warning("query embedding failed (%s: %s); using keyword search", type(exc).__name__, exc)
+            return keyword_search(session, query, k)
 
     if session.bind.dialect.name == "postgresql":
         return list(session.scalars(select(KBChunk).order_by(cosine_distance_pg(qvec)).limit(k)))

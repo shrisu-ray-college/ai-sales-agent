@@ -4,6 +4,7 @@ To add a tool: write a function taking (ctx, **args) that returns a dict, add it
 JSON schema to tool_specs(), and register it in TOOLS at the bottom of this file.
 """
 import json
+import logging
 import secrets
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -15,6 +16,9 @@ from app import kb, settings
 from app.catalog import max_discount_pct
 from app.leads import advance_status, can_send_outbound, cancel_pending_followups, escalate as open_escalation, opt_out as do_opt_out
 from app.models import Conversation, Followup, Lead, Message, Payment, Product, Trial, utcnow
+
+
+log = logging.getLogger("sales_agent")
 
 
 @dataclass
@@ -274,6 +278,8 @@ TOOLS = {
 
 
 def run_tool(ctx: TurnContext, name: str, args: dict) -> dict:
+    """Run one tool. A tool failure is returned to the model as an error, never raised:
+    one bad argument or a provider hiccup inside a tool must not fail the whole turn."""
     fn = TOOLS.get(name)
     if fn is None:
         return {"error": f"unknown tool {name}"}
@@ -281,6 +287,10 @@ def run_tool(ctx: TurnContext, name: str, args: dict) -> dict:
         return fn(ctx, **args)
     except TypeError as exc:
         return {"error": f"bad arguments: {exc}"}
+    except Exception as exc:  # noqa: BLE001
+        log.exception("tool %s failed", name)
+        ctx.events.append(f"tool {name} failed: {type(exc).__name__}")
+        return {"error": f"{name} failed ({type(exc).__name__}); tell the customer you will check and continue"}
 
 
 def to_json(result: dict) -> str:
