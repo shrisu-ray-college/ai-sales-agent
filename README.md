@@ -169,6 +169,7 @@ Recipes for likely live change requests: [docs/DEMO.md](docs/DEMO.md#live-change
 | `POST /chat/{lead_id}/end` | End the open conversation and analyse it (summary, disposition, first follow-up) |
 | `GET /leads`, `GET /leads/{id}`, `POST /leads` | Leads with profile and transcripts |
 | `POST /leads/import` | Import a CSV (multipart `file` or the CSV as the body); returns imported ids, rejected rows with reasons, duplicates. `GET /leads/import/template` gives the header. Sample: `data/sample_leads.csv` |
+| `POST /trials/{id}/outcome` `{status}` | Mark a trial `attended`, `no_show` or `cancelled`; replaces the pending follow-up with one that fits (how did it go / let's rebook) |
 | `GET /conversations/{id}/trace` | Every message, tool call and model call for one conversation |
 | `GET/POST /pay/{token}` | Simulated payment page; paying marks the lead converted |
 | `POST /admin/failure` `{primary_down}` | Simulate a primary model outage |
@@ -189,6 +190,7 @@ When `DEMO_PASSWORD` is set, every route except `/health` asks for it (HTTP Basi
 3. Each attempt goes on the lead's preferred channel if they consented to it, else the channel they last used, else any consented channel. The message refers to the last summary, the open objection and the recommended plan, never states a price, and always ends with "Reply STOP".
 4. Follow-ups stop when the lead replies, converts, is marked lost, or opts out. Opt-out cancels everything pending, and the send gate in `channels.py` blocks any message to an opted-out lead whatever code path tries to send it.
 5. High-score leads (70+) that ignore the first follow-up go to the human queue.
+6. A trial marked attended or missed (sidebar, dashboard or API) replaces the pending follow-up: attended → next day, "how did it go, let's pick a plan"; no-show → two hours later, "no problem, let's rebook".
 
 Messages are simulated and shown in the outbox. Set `SMTP_*` and `TEST_INBOX` in `.env` to have email follow-ups actually delivered, only ever to `TEST_INBOX`.
 

@@ -124,7 +124,7 @@ Every send goes through `channels.send()`, which checks opt-out and consent and 
 | `followups` | Due time, channel, attempt, status, context used |
 | `outbox` | Every outbound message and whether it was simulated, delivered or blocked |
 | `escalations` | Human handoff queue |
-| `trials`, `payments` | Bookings and simulated payment links (paid = converted) |
+| `trials`, `payments` | Bookings with an outcome (`booked` → `attended` / `no_show` / `cancelled`, recorded by hand) and simulated payment links (paid = converted) |
 | `products` | Synced from `products.yaml`, with each row's discount limit |
 | `kb_chunks` | Knowledge-base sections and embeddings (pgvector on Postgres) |
 | `llm_calls` | Every model call: purpose, model, tokens, latency, cost, success, error |

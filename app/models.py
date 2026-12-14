@@ -174,6 +174,7 @@ class Trial(Base):
     class_type: Mapped[str | None] = mapped_column(String(60))
     status: Mapped[str] = mapped_column(String(20), default="booked")   # booked|attended|no_show|cancelled
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    outcome_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))   # when attended/no_show/cancelled was recorded
 
 
 class Payment(Base):

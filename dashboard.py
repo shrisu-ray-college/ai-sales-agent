@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 import secrets
 
-from app import clock, importer, metrics, report, settings
+from app import clock, followups, importer, metrics, report, settings
 from app.db import init_db, session_scope
 from app.llm import router
 from app.models import (Conversation, Escalation, EvalRun, Followup, Lead, LLMCall, Message, Outbox, Payment, Report,
@@ -219,11 +219,23 @@ with tabs[5]:
             st.write(f"**Consent** {', '.join(lead.consent_channels or [])}"
                      + (f" · **Opted out** {clock.aware(lead.opted_out_at):%d %b %H:%M}" if lead.opted_out_at else ""))
             st.json({k: v for k, v in (lead.profile_json or {}).items() if not k.startswith("_")})
-            trials = [{"slot": t.slot, "centre": t.centre_area, "status": t.status} for t in s.scalars(select(Trial).where(Trial.lead_id == lead_id))]
+            trial_rows = list(s.scalars(select(Trial).where(Trial.lead_id == lead_id).order_by(Trial.id)))
+            trials = [{"id": t.id, "slot": t.slot, "centre": t.centre_area, "status": t.status,
+                       "outcome at": t.outcome_at.strftime("%d %b %H:%M") if t.outcome_at else ""} for t in trial_rows]
             pays = [{"plan": p.plan, "months": p.duration_months, "amount": p.amount, "discount %": p.discount_pct, "status": p.status}
                     for p in s.scalars(select(Payment).where(Payment.lead_id == lead_id))]
             if trials:
                 st.write("**Trials**"); table(trials)
+                open_trials = [t for t in trial_rows if t.status == "booked"]
+                if open_trials:
+                    tc1, tc2, tc3 = st.columns([2, 1, 1])
+                    pick = tc1.selectbox("Booked trial", open_trials, format_func=lambda t: f"#{t.id} {t.slot}", key="trial_pick")
+                    if tc2.button("Attended", key="trial_attended"):
+                        fu = followups.set_trial_outcome(s, pick, "attended"); s.commit()
+                        st.success(f"Marked attended; follow-up '{fu.reason}' due {fu.due_at:%d %b %H:%M}" if fu else "Marked attended"); st.rerun()
+                    if tc3.button("No-show", key="trial_no_show"):
+                        fu = followups.set_trial_outcome(s, pick, "no_show"); s.commit()
+                        st.success(f"Marked no-show; rebook follow-up due {fu.due_at:%d %b %H:%M}" if fu else "Marked no-show"); st.rerun()
             if pays:
                 st.write("**Payments**"); table(pays)
         with b:

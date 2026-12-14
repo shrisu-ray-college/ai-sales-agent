@@ -221,6 +221,11 @@ def get_lead(lead_id: int):
              "stopped": (f.context_json or {}).get("stopped")}
             for f in s.scalars(select(Followup).where(Followup.lead_id == lead_id).order_by(Followup.id))
         ]
+        out["trials"] = [
+            {"id": t.id, "slot": t.slot, "centre_area": t.centre_area, "class_type": t.class_type, "status": t.status,
+             "outcome_at": t.outcome_at.isoformat() if t.outcome_at else None}
+            for t in s.scalars(select(Trial).where(Trial.lead_id == lead_id).order_by(Trial.id))
+        ]
         out["outbox"] = [
             {"at": o.created_at.isoformat(), "channel": o.channel, "to": o.to_address, "subject": o.subject,
              "body": o.body, "status": o.status}
@@ -235,6 +240,25 @@ def get_lead(lead_id: int):
                 "messages": [{"role": m.role, "content": m.content, "tool_name": m.tool_name} for m in msgs],
             })
         return out
+
+
+class TrialOutcomeIn(BaseModel):
+    status: str                                 # attended | no_show | cancelled
+
+
+@app.post("/trials/{trial_id}/outcome")
+def trial_outcome(trial_id: int, body: TrialOutcomeIn):
+    """Mark a booked trial attended, missed or cancelled; lines up the matching follow-up."""
+    if body.status not in followups.TRIAL_OUTCOMES:
+        raise HTTPException(400, f"status must be one of {list(followups.TRIAL_OUTCOMES)}")
+    with session_scope() as s:
+        trial = s.get(Trial, trial_id)
+        if not trial:
+            raise HTTPException(404, "trial not found")
+        fu = followups.set_trial_outcome(s, trial, body.status)
+        lead = s.get(Lead, trial.lead_id)
+        return {"trial_id": trial.id, "status": trial.status, "lead_status": lead.status,
+                "followup_due": fu.due_at.isoformat() if fu else None, "followup_reason": fu.reason if fu else None}
 
 
 @app.get("/conversations/{conv_id}/trace")

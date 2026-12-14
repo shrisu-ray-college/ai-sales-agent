@@ -42,6 +42,7 @@ About 15 minutes, on the deployed URL. Open three tabs: chat UI (`/`), dashboard
 | "Escalate every lead with budget above ₹20k" | `config.yaml` → `escalation.budget_above_inr: 20000` | "my budget is 25000 a month" |
 | "New report metric" | One function in `app/metrics.py`, one line in `collect()` in `app/report.py`, one widget in `dashboard.py` | Generate a report |
 | "Change follow-up timing" | `config.yaml` → `followups.delays_hours` | Fast-forward |
+| "The lead came to the trial" / "didn't show up" | Chat UI sidebar → Trials → *attended* / *no-show* (or dashboard → Lead drill-down, or `POST /trials/{id}/outcome`) | Fast-forward 24h (attended) or 2h (no-show): the follow-up wording changes |
 | "Why did it say that?" | Trace link / Lead drill-down | |
 | "Load these leads" | Chat UI **Import CSV**, dashboard → Lead drill-down → Import, or `curl -u demo:<pw> -F file=@leads.csv <api>/leads/import`. Header: `GET /leads/import/template` | Rejected rows come back with line numbers |
 
