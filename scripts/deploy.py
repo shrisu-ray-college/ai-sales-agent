@@ -18,6 +18,7 @@ Environment:
 """
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -26,12 +27,31 @@ import urllib.request
 
 RENDER = "https://api.render.com/v1"
 NEON = "https://console.neon.tech/api/v2"
+IN_ACTIONS = bool(os.environ.get("GITHUB_ACTIONS"))
+
+
+def redact(text):
+    """Never let a connection string or key through to logs or annotations."""
+    text = re.sub(r"postgres(ql)?://[^\s'\"]+", "postgresql://<redacted>", str(text))
+    return re.sub(r"(sk-|gsk_|rnd_)[A-Za-z0-9_-]{6,}", r"\1<redacted>", text)
+
+
+def annotate(kind, message, title=None):
+    """GitHub workflow command: shows up as a check-run annotation, readable through the API."""
+    if IN_ACTIONS:
+        head = f"::{kind} title={title}::" if title else f"::{kind}::"
+        print(head + redact(message).replace("\n", "%0A"))
+
+
+def fail(message):
+    annotate("error", message, "deploy failed")
+    sys.exit(redact(message))
 
 
 def env(name, default=None, required=False):
     v = os.environ.get(name) or default
     if required and not v:
-        sys.exit(f"missing {name}")
+        fail(f"missing {name} (add it as a repository secret or environment variable)")
     return v
 
 
@@ -47,7 +67,7 @@ def call(method, url, token, body=None, ok=(200, 201, 202)):
         text = e.read().decode(errors="replace")
         if e.code in ok:
             return e.code, (json.loads(text) if text else None)
-        raise RuntimeError(f"{method} {url} -> {e.code}: {text[:600]}") from None
+        raise RuntimeError(redact(f"{method} {url} -> {e.code}: {text[:600]}")) from None
 
 
 # ----------------------------------------------------------------------------- Neon
@@ -177,16 +197,24 @@ def main():
                 results[name] = wait_live(render_key, sid, dep, minutes)
 
     print("\n== Live URLs ==")
+    lines = []
     for name, url in urls.items():
         state = {True: "live", False: "FAILED (see Render logs)", None: "deploying"}.get(results.get(name), "deploying")
-        print(f"{name}: {url}  [{state}]")
+        lines.append(f"{name}: {url}  [{state}]")
+        print(lines[-1])
+    annotate("notice", "; ".join(lines), "Live URLs")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
             f.write("## Deployed\n\n" + "\n".join(f"- **{n}**: {u}" for n, u in urls.items()) + "\n")
     if any(v is False for v in results.values()):
-        sys.exit(1)
+        fail("a Render deploy failed; open the service's Logs tab on dashboard.render.com")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception as exc:                      # noqa: BLE001 - surface anything as an annotation
+        fail(f"{type(exc).__name__}: {exc}")

@@ -137,3 +137,11 @@ def test_falls_back_to_env_field_and_accepts_external_database(fake):
     assert [c["name"] for c in creates if "runtime" not in c["serviceDetails"]] == ["demo-api", "demo-dashboard"]
     assert all(c["serviceDetails"].get("env") == "docker" for c in creates if "runtime" not in c["serviceDetails"])
     assert not any(p.startswith("/api/v2") for m, p, *_ in st["log"])      # Neon untouched
+
+
+def test_redaction_hides_connection_strings_and_keys():
+    sys.path.insert(0, str(ROOT))
+    from scripts import deploy
+    msg = deploy.redact("POST x -> 400: url postgresql://u:secret@ep.neon.tech/db?sslmode=require key sk-abcdef123456 and gsk_zzzzzzzz9")
+    assert "secret" not in msg and "abcdef" not in msg and "zzzz" not in msg and "<redacted>" in msg
+
