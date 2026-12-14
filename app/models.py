@@ -207,3 +207,18 @@ class AppState(Base):
     __tablename__ = "app_state"
     key: Mapped[str] = mapped_column(String(60), primary_key=True)
     value: Mapped[str] = mapped_column(Text)
+
+
+class Report(Base):
+    """Daily sales report: metrics computed in SQL, narrative written by the model (or a template)."""
+    __tablename__ = "reports"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    period_end: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    markdown: Mapped[str] = mapped_column(Text)
+    html: Mapped[str] = mapped_column(Text)
+    narrative_source: Mapped[str] = mapped_column(String(20))      # model | template
+    metrics_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    email_status: Mapped[str | None] = mapped_column(String(40))
+    file_path: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

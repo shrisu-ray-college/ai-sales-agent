@@ -10,3 +10,6 @@ pytest==8.3.4
 httpx==0.28.1
 tzdata==2024.2
 apscheduler==3.10.4
+markdown==3.7
+streamlit==1.40.2
+altair==5.5.0

@@ -19,14 +19,17 @@ OUTBOUND_CHANNELS = ("email", "whatsapp", "sms")
 OPT_OUT_FOOTER = "Reply STOP to stop these messages."
 
 
-def _deliver_email(lead: Lead, subject: str, body: str) -> tuple[str, str | None]:
+def send_test_inbox_email(subject: str, text: str, html: str | None = None) -> tuple[str, str | None]:
+    """Email TEST_INBOX (and only TEST_INBOX). Returns (status, error)."""
     if not (settings.SMTP_HOST and settings.TEST_INBOX):
         return "simulated", None
     msg = EmailMessage()
     msg["From"] = settings.SMTP_USER or settings.TEST_INBOX
     msg["To"] = settings.TEST_INBOX
-    msg["Subject"] = f"[demo for {lead.name}] {subject}"
-    msg.set_content(body)
+    msg["Subject"] = subject
+    msg.set_content(text)
+    if html:
+        msg.add_alternative(html, subtype="html")
     try:
         with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=20) as smtp:
             smtp.starttls()
@@ -36,6 +39,10 @@ def _deliver_email(lead: Lead, subject: str, body: str) -> tuple[str, str | None
         return "delivered_test_inbox", None
     except (OSError, smtplib.SMTPException) as exc:
         return "failed", f"{type(exc).__name__}: {exc}"
+
+
+def _deliver_email(lead: Lead, subject: str, body: str) -> tuple[str, str | None]:
+    return send_test_inbox_email(f"[demo for {lead.name}] {subject}", body)
 
 
 DELIVERERS = {"email": _deliver_email}

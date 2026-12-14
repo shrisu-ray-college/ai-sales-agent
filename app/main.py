@@ -8,12 +8,12 @@ from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
-from app import agent, analyzer, clock, followups, settings
+from app import agent, analyzer, clock, followups, report, settings
 from app.catalog import sync_products
 from app.db import init_db, session_scope
 from app.leads import cancel_pending_followups
 from app.llm import FAILURE_INJECTION, router
-from app.models import Conversation, Escalation, Followup, Lead, LLMCall, Message, Outbox, Payment, Product, Trial, utcnow
+from app.models import Conversation, Escalation, Followup, Lead, LLMCall, Message, Outbox, Payment, Product, Report, Trial, utcnow
 
 STATIC = Path(__file__).parent / "static"
 log = logging.getLogger("sales_agent")
@@ -24,6 +24,14 @@ def followup_job() -> list[str]:
         out = followups.run_due(s, router)
     for line in out:
         log.info(line)
+    return out
+
+
+def report_job() -> dict:
+    with session_scope() as s:
+        r = report.generate(s, router)
+        out = {"id": r.id, "narrative_source": r.narrative_source, "email_status": r.email_status, "file": r.file_path}
+    log.info("daily report %s", out)
     return out
 
 
@@ -40,6 +48,8 @@ async def lifespan(_app: FastAPI):
         scheduler = BackgroundScheduler(timezone="UTC")
         minutes = settings.config()["followups"]["worker_interval_minutes"]
         scheduler.add_job(followup_job, "interval", minutes=minutes, id="followups", max_instances=1, coalesce=True)
+        scheduler.add_job(report_job, "cron", hour=settings.config()["reports"]["daily_hour_ist"], minute=0,
+                          timezone=settings.config()["business"]["timezone"], id="daily_report", coalesce=True)
         scheduler.start()
     yield
     if scheduler:
@@ -237,13 +247,36 @@ def get_clock():
 
 
 @app.post("/admin/reset")
-def reset_demo():
-    """Fresh demo database: drop everything and reseed."""
+def reset_demo(history: bool = False):
+    """Fresh demo database: drop everything and reseed (optionally with generated history)."""
     import seed
 
-    seed.main()
+    seed.main(history=history)
     FAILURE_INJECTION["primary_down"] = False
     return {"ok": True, "clock_offset_hours": clock.offset_hours()}
+
+
+@app.post("/admin/report")
+def generate_report():
+    """Generate the daily report now (covers the last 24 hours of app time)."""
+    return report_job()
+
+
+@app.get("/reports")
+def list_reports():
+    with session_scope() as s:
+        return [{"id": r.id, "created_at": r.created_at.isoformat(), "period_end": r.period_end.isoformat(),
+                 "narrative_source": r.narrative_source, "email_status": r.email_status, "file": r.file_path,
+                 "url": f"/reports/{r.id}"} for r in s.scalars(select(Report).order_by(Report.id.desc()))]
+
+
+@app.get("/reports/{report_id}", response_class=HTMLResponse)
+def show_report(report_id: int):
+    with session_scope() as s:
+        r = s.get(Report, report_id)
+        if not r:
+            raise HTTPException(404, "report not found")
+        return r.html
 
 
 @app.get("/outbox")
