@@ -8,7 +8,9 @@ Environment:
   RENDER_API_KEY      Render → Account settings → API Keys                  (required)
   NEON_API_KEY        Neon → Account settings → API keys                    (required unless DATABASE_URL is set)
   DATABASE_URL        use an existing Postgres instead of creating one on Neon
-  OPENAI_API_KEY, GROQ_API_KEY, DEMO_PASSWORD                               (passed to the services)
+  OPENAI_API_KEY, GROQ_API_KEY                        (passed to the services; chat needs at least one)
+  DEMO_PASSWORD        basic-auth password; when unset the existing one on the service is kept,
+                       or a random one is generated and left ONLY in the service's Render environment
   REPO_URL            default: https://github.com/$GITHUB_REPOSITORY
   BRANCH              branch Render builds; default: $GITHUB_REF_NAME or main
   SERVICE_PREFIX      default: sales-agent-<github owner>  (onrender.com names must be unique)
@@ -21,6 +23,7 @@ Environment:
 import json
 import os
 import re
+import secrets
 import sys
 import time
 import urllib.error
@@ -134,6 +137,30 @@ def create_service(key, owner_id, name, repo, branch, region, env_vars, health_p
     return data["service"], data.get("deployId")
 
 
+def service_env(key, service_id):
+    """Current environment of a service as a dict (Render returns plain values for non-secret-file vars)."""
+    _, data = call("GET", f"{RENDER}/services/{service_id}/env-vars?limit=100", key)
+    return {x["envVar"]["key"]: x["envVar"].get("value", "") for x in data or [] if "envVar" in x}
+
+
+def demo_password(key, services, given):
+    """Keep what the user gave, else whatever is already on a service, else mint one and tell the user where it is."""
+    if given:
+        return given
+    for name in services:
+        svc = find_service(key, name)
+        existing = service_env(key, svc["id"]).get("DEMO_PASSWORD") if svc else ""
+        if existing:
+            print(f"Render: keeping the DEMO_PASSWORD already set on {name}")
+            return existing
+    pw = secrets.token_urlsafe(9)
+    msg = (f"DEMO_PASSWORD was not provided, so a random one was generated and stored on the Render services. "
+           f"Read it under {services[0]} -> Environment on dashboard.render.com, or set the DEMO_PASSWORD secret and redeploy.")
+    print(msg)
+    annotate("warning", msg, "demo password generated")
+    return pw
+
+
 def update_service(key, service, branch, env_vars):
     call("PATCH", f"{RENDER}/services/{service['id']}", key, {"branch": branch, "autoDeploy": "yes"})
     call("PUT", f"{RENDER}/services/{service['id']}/env-vars", key, [{"key": k, "value": v} for k, v in env_vars.items()])
@@ -165,7 +192,7 @@ def main():
     branch = env("BRANCH", env("GITHUB_REF_NAME", "main"))
     prefix = env("SERVICE_PREFIX", f"sales-agent-{repo_slug.split('/')[0]}".lower())
     region = env("RENDER_REGION", "singapore")
-    password = env("DEMO_PASSWORD", required=True)
+    password = demo_password(render_key, [f"{prefix}-api", f"{prefix}-dashboard"], env("DEMO_PASSWORD"))
 
     database_url = env("DATABASE_URL") or neon_database_url(env("NEON_API_KEY", required=True), env("NEON_PROJECT_NAME", prefix),
                                                             env("NEON_REGION", "aws-ap-southeast-1"))
