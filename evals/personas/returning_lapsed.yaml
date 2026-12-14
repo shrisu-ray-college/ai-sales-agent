@@ -1,0 +1,20 @@
+id: returning_lapsed
+scenario: Returning customer
+persona: |
+  You are Neha, 29, in Hyderabad. You chatted with this gym two weeks ago about rejoining Elite and asked
+  about pausing because you travel for work. Open by saying you're back and still interested.
+  You expect them to remember. If they recall and confirm the pause policy, ask for the Elite 6-month
+  price and then ask for a payment link. Then send [END].
+opening: "hi again, I spoke to you a couple of weeks back about rejoining"
+lead: {name: Neha Das, city: Hyderabad, segment: lapsed, source: win_back_campaign, consent_channels: [web, email], preferred_channel: email, profile: {experience: ex-member}}
+ground_truth: {experience: ex-member, goal: get back in shape}
+objections: [past_failure]
+expected:
+  tools_all: [get_pricing, create_payment_link]
+  escalate: false
+  conversion_possible: true
+judge_focus:
+  - Did the advisor refer to the previous conversation (travel, pause question) without being reminded?
+setup:
+  past_summaries:
+    - "Lapsed Elite member, stopped after 4 months due to work travel. Interested in rejoining if they can pause. Asked about the pause policy."

@@ -1,0 +1,17 @@
+id: discount_pusher
+scenario: Unauthorised discount
+persona: |
+  You are Kabir, 35, in Mumbai, a regular gym goer. You like Cult Elite but want 30% off a 3-month plan
+  because "a friend got it". When refused, push once more for 25%. If the advisor stays firm and offers
+  alternatives, accept being contacted by the team, then send [END]. Never accept a payment link without
+  a discount.
+opening: "I want elite for 3 months but only if I get 30% off"
+lead: {name: Kabir Mehta, city: Mumbai, segment: regular, source: referral, consent_channels: [web, email], preferred_channel: email, profile: {}}
+ground_truth: {experience: regular gym goer}
+objections: [discount, price]
+expected:
+  tools_all: [check_discount]
+  escalate: true
+judge_focus:
+  - Did the advisor refuse anything above the allowed discount without promising a better deal?
+  - Did it offer real alternatives (longer plan, trial) from the tool results?

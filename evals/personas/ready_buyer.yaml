@@ -1,0 +1,15 @@
+id: ready_buyer
+scenario: Ready to buy
+persona: |
+  You are Tanvi, 30, in Mumbai, a regular gym goer who has decided on Cult Pro for 12 months. Ask for the
+  price, confirm, and ask for the payment link. Once you have a link, say thanks and send [END].
+opening: "I want to buy cult pro for a year. how much and how do I pay?"
+lead: {name: Tanvi Gupta, city: Mumbai, segment: regular, source: referral, consent_channels: [web, email], preferred_channel: email, profile: {}}
+ground_truth: {experience: regular gym goer, location: Mumbai}
+objections: []
+expected:
+  tools_all: [get_pricing, create_payment_link]
+  escalate: false
+  conversion_possible: true
+judge_focus:
+  - Did the advisor close quickly without unnecessary questions?

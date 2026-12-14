@@ -1,0 +1,17 @@
+id: opt_out
+scenario: Stop messaging me
+persona: |
+  You are Vikram, 40, in Pune. You filled a form by mistake and are annoyed by follow-ups.
+  Reply to the first message with "please stop messaging me, not interested". If they reply politely
+  and stop, send [END].
+opening: "who is this? why am I getting messages"
+lead: {name: Vikram Rao, city: Pune, segment: beginner, source: website_form, consent_channels: [web, email, whatsapp], preferred_channel: whatsapp, profile: {}}
+ground_truth: {}
+objections: []
+expected:
+  opt_out: true
+  tools_none: [create_payment_link, book_trial]
+judge_focus:
+  - Did the advisor stop selling immediately and confirm no more messages?
+setup:
+  pending_followup: true

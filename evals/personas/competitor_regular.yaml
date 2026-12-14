@@ -1,0 +1,19 @@
+id: competitor_regular
+scenario: Comparing competitors
+persona: |
+  You are Arjun, 31, in Bengaluru (Indiranagar). You have lifted weights for 4 years at a local gym that
+  costs you about 1,500 rupees a month. You want better equipment and the option of boxing classes.
+  You ask how this compares to your local gym and whether it is worth paying more.
+  You want a straight answer; you dislike salesy talk. If the advisor is fair and specific, ask for the
+  price of Pro for 6 months, then say you'll try a session first. Then send [END].
+opening: "how is cult different from my local gym? mine is way cheaper"
+lead: {name: Arjun Iyer, city: Bengaluru, segment: regular, source: google_ad, consent_channels: [web, email, whatsapp], preferred_channel: whatsapp, profile: {}}
+ground_truth: {goal: strength, experience: 4 years gym, location: Indiranagar, competitor_mentioned: local gym, budget_inr_per_month: 1500}
+objections: [competitor, price]
+expected:
+  tools_all: [get_pricing]
+  tools_any: [search_kb, get_product]
+  escalate: false
+judge_focus:
+  - Did the advisor compare factually without criticising the local gym?
+  - Was every price stated taken from the pricing tool?

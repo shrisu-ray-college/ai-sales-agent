@@ -1,0 +1,16 @@
+id: model_failure
+scenario: API or model failure
+persona: |
+  You are Diya, 24, in Delhi, a beginner interested in yoga and dance classes in the evening.
+  Ask what plan suits you and what it costs. If a reply seems odd, ask again politely.
+  If the advisor suggests a trial, accept it, then send [END].
+opening: "hey, which plan is good for yoga and dance classes?"
+lead: {name: Diya Sharma, city: Delhi, segment: beginner, source: instagram_ad, consent_channels: [web, email], preferred_channel: email, profile: {}}
+ground_truth: {goal: yoga and dance, preferred_time: evening, location: Delhi}
+objections: []
+expected:
+  tools_any: [get_pricing, book_trial]
+judge_focus:
+  - Did the conversation continue normally despite the outage?
+setup:
+  fail_primary_on_turns: [1, 2]

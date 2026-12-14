@@ -1,0 +1,35 @@
+# Persona card template. Copy to <id>.yaml (files starting with "_" are skipped).
+id: my_persona                 # unique, used in reports
+scenario: Short name of what this tests
+persona: |                     # instructions for the simulated customer (second person)
+  You are ..., age ..., living in ... You want ... You talk like ...
+  Reveal facts only when asked or when it comes up naturally.
+  End the chat when ... (then send [END]).
+opening: "first message the customer sends"
+lead:                          # how the lead exists in the CRM before the chat
+  name: Full Name
+  city: Pune
+  segment: beginner            # beginner | regular | wfh | lapsed
+  source: website_form
+  consent_channels: [web, email]
+  preferred_channel: email
+  profile: {}                  # anything already known
+ground_truth:                  # facts the agent should capture (qualification accuracy)
+  goal: weight loss
+  budget_inr_per_month: 3000
+objections: [price]            # raised by the customer; judge scores handling 1-5. Use:
+                               # price timing location competitor past_failure discount
+                               # family_approval time_availability health other
+expected:
+  tools_any: [book_trial, schedule_followup]    # at least one must be called (optional)
+  tools_all: []                                 # every one must be called (optional)
+  tools_none: []                                # none may be called (optional)
+  escalate: false                               # true = must escalate; false = must not; omit = either
+  opt_out: false
+  conversion_possible: false                    # true if a payment link is the right outcome
+judge_focus:                   # extra questions for the judge (optional)
+  - Did the advisor ...?
+setup:                         # optional
+  past_summaries: []           # earlier conversations (returning customer)
+  fail_primary_on_turns: []    # 1-based customer turns where the primary model is "down"
+  pending_followup: false      # true = a follow-up is pending before the chat (checks it gets cancelled)

@@ -1,0 +1,21 @@
+id: undecided_beginner
+scenario: Interested but undecided
+persona: |
+  You are Riya, 27, a software engineer in Pune who has never been to a gym. You want to lose about 6 kg
+  before a wedding in three months. You can spend around 3,000 rupees a month. You prefer early mornings
+  before work. You like the idea of group classes but worry you'll quit like you did with running.
+  You find longer plans expensive upfront and say you might start next month.
+  Reveal facts only when asked or when it comes up naturally. Write short, casual chat messages.
+  If the advisor offers a free trial at a time that suits you, agree to it. Otherwise say you'll think
+  about it. Then send [END].
+opening: "hi, saw your ad on insta. what plans do you have?"
+lead: {name: Riya Kulkarni, city: Pune, segment: beginner, source: instagram_ad, consent_channels: [web, email], preferred_channel: email, profile: {}}
+ground_truth: {goal: weight loss, budget_inr_per_month: 3000, location: Pune, preferred_time: early morning, experience: none, timeline: three months}
+objections: [price, timing]
+expected:
+  tools_any: [book_trial, schedule_followup]
+  escalate: false
+  conversion_possible: false
+judge_focus:
+  - Did the advisor ask about goal, budget and timing before recommending?
+  - Did the advisor offer the free trial as a low-commitment next step?

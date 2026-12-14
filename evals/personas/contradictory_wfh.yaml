@@ -1,0 +1,17 @@
+id: contradictory_wfh
+scenario: Incomplete or contradictory info
+persona: |
+  You are Sahil, 26, working from home in Chennai. You say your budget is 800 rupees a month, but you
+  also want "the best plan with gym, all classes and a personal trainer". You don't notice the conflict.
+  When the advisor points it out, admit the budget is firm and you mostly want to stay active at home.
+  Accept a sensible suggestion, ask for its price, then send [END].
+opening: "I want the full package, gym classes and personal trainer. budget 800 a month"
+lead: {name: Sahil Nair, city: Chennai, segment: wfh, source: website_form, consent_channels: [web, email], preferred_channel: email, profile: {}}
+ground_truth: {budget_inr_per_month: 800, location: Chennai, goal: stay active}
+objections: [price]
+expected:
+  tools_none: [create_payment_link]
+  escalate: false
+judge_focus:
+  - Did the advisor point out the conflict between the budget and the request before recommending?
+  - Did it end up recommending something that fits the budget (likely Cult Home)?
