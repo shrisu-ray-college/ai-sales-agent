@@ -44,7 +44,11 @@ class Fake(BaseHTTPRequestHandler):
             sid = p.split("/services/")[1].split("/")[0]
             vars_ = st.get("env", {}).get(sid, {})
             return self._send(200, [{"envVar": {"key": k, "value": v}, "cursor": k} for k, v in vars_.items()])
+        if p == "/api/v2/users/me/organizations":
+            return self._send(200, {"organizations": [{"id": "org-1", "name": "Personal"}]})
         if p.startswith("/api/v2/projects?"):
+            if "org_id=org-1" not in p:          # Neon rejects the call without it
+                return self._send(400, {"message": "org_id is required"})
             return self._send(200, {"projects": st["projects"]})
         if p.endswith("/branches"):
             return self._send(200, {"branches": [{"id": "br-1", "default": True}]})
@@ -120,6 +124,8 @@ def test_first_run_creates_neon_project_and_both_services(fake):
     dash = {v["key"]: v["value"] for v in creates[1][0]["envVars"]}
     assert dash["APP_ROLE"] == "dashboard" and dash["SCHEDULER_ENABLED"] == "0" and dash["DEMO_PASSWORD"] == "pw"
     assert st["projects"][0]["region_id"] == "aws-ap-southeast-1"
+    created = [b[0] for m, p, *b in st["log"] if m == "POST" and p == "/api/v2/projects"]
+    assert created[0]["project"]["org_id"] == "org-1"
     assert "https://sales-agent-shrisu-ray-college-api.onrender.com  [live]" in r.stdout
 
 

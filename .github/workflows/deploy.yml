@@ -35,6 +35,7 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
           RENDER_OWNER_ID: ${{ vars.RENDER_OWNER_ID }}
+          NEON_ORG_ID: ${{ vars.NEON_ORG_ID }}
           BRANCH: ${{ inputs.branch || github.ref_name }}
           WAIT_MINUTES: ${{ inputs.wait_minutes }}
         run: python scripts/deploy.py

@@ -17,6 +17,7 @@ Environment:
   RENDER_REGION       default singapore;  NEON_REGION default aws-ap-southeast-1
   RENDER_OWNER_EMAIL  pick a Render workspace by owner email when there are several
   RENDER_OWNER_ID     skip the owners lookup (usr-… or tea-… id, shown in the Render dashboard URL)
+  NEON_ORG_ID         Neon organization; default: the first one the key can list
   NEON_PROJECT_NAME   Neon project to use or create; default: SERVICE_PREFIX
   WAIT_MINUTES        how long to wait for the first deploy to go live (default 20; 0 = don't wait)
 """
@@ -76,14 +77,32 @@ def call(method, url, token, body=None, ok=(200, 201, 202)):
 
 
 # ----------------------------------------------------------------------------- Neon
-def neon_database_url(key, name, region):
+def neon_org_id(key, given=None):
+    """Neon accounts keep projects inside an organization, and the API then requires its id."""
+    if given:
+        return given
+    try:
+        _, data = call("GET", f"{NEON}/users/me/organizations", key)
+    except RuntimeError as e:          # e.g. an organization-scoped key, which needs no org_id
+        print(f"Neon: could not list organizations, continuing without one ({e})")
+        return None
+    orgs = (data or {}).get("organizations") or []
+    if orgs:
+        print(f"Neon: using organization {orgs[0].get('name')} ({orgs[0]['id']})")
+        return orgs[0]["id"]
+    return None
+
+
+def neon_database_url(key, name, region, org_id=None):
     """Find the Neon project called `name` or create it; return a direct (non-pooled) connection string."""
-    _, data = call("GET", f"{NEON}/projects?limit=200", key)
+    query = {"limit": 200, **({"org_id": org_id} if org_id else {})}
+    _, data = call("GET", f"{NEON}/projects?{urllib.parse.urlencode(query)}", key)
     for p in data.get("projects", []):
         if p["name"] == name:
             print(f"Neon: project {name} exists ({p['id']}, {p['region_id']})")
             return existing_neon_uri(key, p["id"])
-    _, data = call("POST", f"{NEON}/projects", key, {"project": {"name": name, "region_id": region, "pg_version": 16}})
+    project = {"name": name, "region_id": region, "pg_version": 16, **({"org_id": org_id} if org_id else {})}
+    _, data = call("POST", f"{NEON}/projects", key, {"project": project})
     print(f"Neon: created project {name} ({data['project']['id']}, {region})")
     return data["connection_uris"][0]["connection_uri"]
 
@@ -194,8 +213,11 @@ def main():
     region = env("RENDER_REGION", "singapore")
     password = demo_password(render_key, [f"{prefix}-api", f"{prefix}-dashboard"], env("DEMO_PASSWORD"))
 
-    database_url = env("DATABASE_URL") or neon_database_url(env("NEON_API_KEY", required=True), env("NEON_PROJECT_NAME", prefix),
-                                                            env("NEON_REGION", "aws-ap-southeast-1"))
+    database_url = env("DATABASE_URL")
+    if not database_url:
+        neon_key = env("NEON_API_KEY", required=True)
+        database_url = neon_database_url(neon_key, env("NEON_PROJECT_NAME", prefix), env("NEON_REGION", "aws-ap-southeast-1"),
+                                         neon_org_id(neon_key, env("NEON_ORG_ID")))
     common = {"DATABASE_URL": database_url, "DEMO_PASSWORD": password,
               "OPENAI_API_KEY": env("OPENAI_API_KEY", ""), "GROQ_API_KEY": env("GROQ_API_KEY", ""), "PYTHONUNBUFFERED": "1"}
     services = [
