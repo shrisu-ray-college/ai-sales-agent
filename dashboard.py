@@ -61,6 +61,23 @@ def hbar(df: pd.DataFrame, value: str, label: str, title: str, fmt: str = ",.0f"
     st.altair_chart(chart.configure_view(strokeWidth=0), use_container_width=True)
 
 
+def trend(df: pd.DataFrame, fields: list[tuple[str, str]], title: str, fmt: str = ",.0f") -> None:
+    """Daily line chart: one line per (column, label); the x axis is the day."""
+    if df.empty or not any(df[c].any() for c, _ in fields):
+        st.caption(f"{title}: nothing in this period yet.")
+        return
+    long = df.melt(id_vars=["day"], value_vars=[c for c, _ in fields], var_name="series", value_name="value")
+    names = dict(fields)
+    long["series"] = long["series"].map(names)
+    chart = alt.Chart(long).mark_line(point=True).encode(
+        x=alt.X("day:T", title=None, axis=alt.Axis(labelColor=MUTED, gridColor=GRID, format="%d %b", domain=False, ticks=False)),
+        y=alt.Y("value:Q", title=None, axis=alt.Axis(labelColor=MUTED, gridColor=GRID, domain=False, ticks=False, format=fmt)),
+        color=alt.Color("series:N", title=None, sort=[n for _, n in fields], legend=alt.Legend(orient="top", labelColor=INK)),
+        tooltip=[alt.Tooltip("day:T", format="%d %b"), "series:N", alt.Tooltip("value:Q", format=fmt)],
+    ).properties(title=alt.TitleParams(title, color=INK, anchor="start", fontSize=14), height=220)
+    st.altair_chart(chart.configure_view(strokeWidth=0), use_container_width=True)
+
+
 def table(rows, **kw) -> None:
     if rows:
         st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True, **kw)
@@ -124,6 +141,15 @@ with tabs[1]:
         hbar(pd.DataFrame(src), "conversion_pct", "source", "Conversion by source", ".1f", " (%)")
         table(src)
     st.divider()
+    with session_scope() as s:
+        days = pd.DataFrame(metrics.daily_trend(s, days=14))
+    a, b = st.columns(2)
+    with a:
+        trend(days, [("new_leads", "New leads"), ("conversations", "Conversations"), ("trials_booked", "Trials booked"),
+                     ("conversions", "Conversions")], "Last 14 days, per day")
+    with b:
+        trend(days, [("conversion_pct", "Conversion % (paid ÷ new leads that day)")], "Conversion trend", ".1f")
+    st.divider()
     a, b = st.columns(2)
     with a:
         hbar(pd.DataFrame(prod), "conversations", "plan", "Product demand: conversations mentioning the plan")
@@ -181,6 +207,13 @@ with tabs[4]:
     c[3].metric("Avg latency", f"{ops['avg_latency_ms']} ms" if ops["avg_latency_ms"] is not None else "–")
     c[4].metric("p95 latency", f"{ops['p95_latency_ms']} ms" if ops["p95_latency_ms"] is not None else "–")
     c[5].metric("Cost", f"${ops['cost_usd']}", help=f"Per conversation: ${ops['cost_per_conversation_usd']}")
+    with session_scope() as s:
+        days = pd.DataFrame(metrics.daily_trend(s, days=14))
+    a, b = st.columns(2)
+    with a:
+        trend(days, [("cost_usd", "Model cost (USD)")], "Cost per day, last 14 days (real calls only)", ",.4f")
+    with b:
+        trend(days, [("model_calls", "Model calls"), ("failed_calls", "Failed attempts")], "Calls per day")
     st.subheader("By purpose and model")
     table(ops["by_purpose_model"])
     st.subheader("Recent failures")

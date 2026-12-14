@@ -128,3 +128,24 @@ def test_generated_history_is_flagged_and_adds_no_model_calls(s):
     assert len(leads) == 40 and all(l.profile_json.get("_history") for l in leads)
     assert s.scalar(select(func.count()).select_from(LLMCall)) == 0
     assert metrics.overview(s)["generated_history_leads"] == 40
+
+
+def test_daily_trend_buckets_by_day(s):
+    from datetime import datetime, timezone
+    end = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
+    a = Lead(name="Today", status="engaged", profile_json={}, consent_channels=["web"], created_at=end - timedelta(hours=1))
+    b = Lead(name="Last week", status="engaged", profile_json={}, consent_channels=["web"], created_at=end - timedelta(days=6))
+    s.add_all([a, b])
+    s.flush()
+    s.add(Payment(lead_id=a.id, plan="pro", duration_months=3, list_price=6499, amount=6499, token="tt", status="paid",
+                  paid_at=end - timedelta(minutes=30)))
+    s.add(LLMCall(purpose="chat", model="m", ok=True, cost_usd=0.002, created_at=end - timedelta(minutes=10)))
+    s.add(LLMCall(purpose="chat", model="m", ok=False, cost_usd=0.0, created_at=end - timedelta(days=20)))   # outside the window
+    s.flush()
+    rows = metrics.daily_trend(s, days=14, end=end)
+    assert len(rows) == 14 and rows[-1]["day"] == "2026-12-14" and rows[0]["day"] == "2026-12-01"
+    today, week = rows[-1], rows[-7]
+    assert today["new_leads"] == 1 and today["conversions"] == 1 and today["revenue_inr"] == 6499 and today["conversion_pct"] == 100.0
+    assert today["model_calls"] == 1 and today["cost_usd"] == 0.002 and week["new_leads"] == 1 and week["conversions"] == 0
+    assert sum(r["failed_calls"] for r in rows) == 0
+

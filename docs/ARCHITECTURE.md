@@ -63,7 +63,7 @@ flowchart TB
 | Follow-up worker | Due follow-ups, stop rules, message writing, lost after no response | `app/followups.py` |
 | Channels | Opt-out and consent gate on every send, outbox, test-inbox email | `app/channels.py` |
 | Metrics and report | Shared metrics; daily report with checked numbers | `app/metrics.py`, `app/report.py` |
-| Dashboard | Funnel, conversion, objections, queues, model ops, drill-down, reports, evals and review | `dashboard.py` |
+| Dashboard | Funnel, conversion (by segment, source, plan, and per-day trends), objections, queues, model ops (cost and calls per day), lead drill-down with CSV import and trial outcomes, reports, evals and review | `dashboard.py` |
 | Evals | Simulated customers, hard checks, judge, compare, review queue | `evals/` |
 | Config | Prices (`data/products.yaml`), rules, timing, models, assumptions (`config.yaml`) | |
 

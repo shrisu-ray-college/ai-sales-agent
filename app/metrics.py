@@ -189,6 +189,47 @@ def period_summary(s: Session, start: datetime, end: datetime) -> dict:
     }
 
 
+def daily_trend(s: Session, days: int = 14, end: datetime | None = None) -> list[dict]:
+    """One row per calendar day (UTC) for the last `days` days: leads, conversations, trials, conversions, revenue, model cost.
+
+    Bucketed in Python from one query per table so it works the same on SQLite and Postgres; the volumes are small.
+    """
+    from datetime import timedelta
+    end = end or clock.now()
+    start_day = (end - timedelta(days=days - 1)).date()
+    start = datetime(start_day.year, start_day.month, start_day.day, tzinfo=end.tzinfo)
+    rows = {start_day + timedelta(days=i): {"day": (start_day + timedelta(days=i)).isoformat(), "new_leads": 0, "conversations": 0,
+                                           "trials_booked": 0, "conversions": 0, "revenue_inr": 0, "model_calls": 0,
+                                           "failed_calls": 0, "cost_usd": 0.0} for i in range(days)}
+
+    def bump(ts, key, by=1):
+        if ts is None:
+            return
+        d = clock.aware(ts).date()
+        if d in rows:
+            rows[d][key] += by
+
+    for (ts,) in s.execute(select(Lead.created_at).where(Lead.created_at >= start)):
+        bump(ts, "new_leads")
+    for (ts,) in s.execute(select(Conversation.started_at).where(Conversation.started_at >= start)):
+        bump(ts, "conversations")
+    for (ts,) in s.execute(select(Trial.created_at).where(Trial.created_at >= start)):
+        bump(ts, "trials_booked")
+    for ts, amount in s.execute(select(Payment.paid_at, Payment.amount).where(Payment.status == "paid", Payment.paid_at >= start)):
+        bump(ts, "conversions")
+        bump(ts, "revenue_inr", int(amount or 0))
+    for ts, ok, cost in s.execute(select(LLMCall.created_at, LLMCall.ok, LLMCall.cost_usd).where(LLMCall.created_at >= start)):
+        bump(ts, "model_calls")
+        if not ok:
+            bump(ts, "failed_calls")
+        bump(ts, "cost_usd", float(cost or 0))
+    out = list(rows.values())
+    for r in out:
+        r["cost_usd"] = round(r["cost_usd"], 5)
+        r["conversion_pct"] = _pct(r["conversions"], r["new_leads"]) if r["new_leads"] else 0.0
+    return out
+
+
 def overview(s: Session) -> dict:
     sets = _stage_sets(s)
     n = len(sets["new"])
