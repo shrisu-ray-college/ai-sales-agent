@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sales Agent · Chat</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e3e3de; --accent:#e4572e; --me:#1d1d1b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:10px 16px; background:var(--card); border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0 12px 0 0; }
+  select, button, input[type=text] { font:inherit; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  button { cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  label.toggle { display:flex; gap:6px; align-items:center; color:var(--muted); font-size:14px; }
+  main { display:grid; grid-template-columns: 300px 1fr; height: calc(100vh - 58px); }
+  aside { border-right:1px solid var(--line); padding:14px 16px; overflow:auto; background:var(--card); font-size:14px; }
+  aside h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:16px 0 6px; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:99px; background:#f0efe9; font-size:12px; margin:2px 4px 2px 0; }
+  .kv { display:grid; grid-template-columns: 110px 1fr; gap:2px 8px; }
+  .kv span:nth-child(odd) { color:var(--muted); }
+  section.chat { display:flex; flex-direction:column; min-height:0; }
+  #log { flex:1; overflow:auto; padding:18px; display:flex; flex-direction:column; gap:10px; }
+  .msg { max-width:72%; padding:9px 12px; border-radius:12px; white-space:pre-wrap; word-wrap:break-word; }
+  .user { align-self:flex-end; background:var(--me); color:#fff; border-bottom-right-radius:3px; }
+  .assistant { align-self:flex-start; background:var(--card); border:1px solid var(--line); border-bottom-left-radius:3px; }
+  .assistant a { color:var(--accent); }
+  .meta { align-self:flex-start; font-size:12px; color:var(--muted); margin-top:-6px; }
+  .meta.warn { color:#b3261e; }
+  form.send { display:flex; gap:8px; padding:12px 16px; border-top:1px solid var(--line); background:var(--card); }
+  form.send input { flex:1; }
+  .empty { color:var(--muted); margin:auto; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; height:auto; } aside { border-right:0; border-bottom:1px solid var(--line); } #log { min-height:55vh; } .msg { max-width:88%; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Membership chat</h1>
+  <select id="lead"></select>
+  <button id="end" title="End this conversation; the next message starts a new one">End conversation</button>
+  <a id="trace" href="#" target="_blank">Trace</a>
+  <label class="toggle"><input type="checkbox" id="fail"> Simulate primary model failure</label>
+</header>
+<main>
+  <aside id="profile"></aside>
+  <section class="chat">
+    <div id="log"><p class="empty">Pick a lead and say hi as the customer.</p></div>
+    <form class="send" id="send">
+      <input type="text" id="text" placeholder="Type as the customer…" autocomplete="off">
+      <button class="primary">Send</button>
+    </form>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const linkify = (s) => esc(s).replace(/(https?:\/\/[^\s)]+)/g, '<a href="$1" target="_blank">$1</a>');
+let convId = null;
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: {"Content-Type": "application/json"}, ...opts });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+function bubble(role, text) {
+  const d = document.createElement("div");
+  d.className = "msg " + role;
+  d.innerHTML = role === "assistant" ? linkify(text) : esc(text);
+  $("log").appendChild(d);
+  $("log").scrollTop = $("log").scrollHeight;
+}
+
+function meta(text, warn) {
+  const d = document.createElement("div");
+  d.className = "meta" + (warn ? " warn" : "");
+  d.textContent = text;
+  $("log").appendChild(d);
+}
+
+async function loadLeads() {
+  const leads = await api("/leads");
+  $("lead").innerHTML = leads.map(l => `<option value="${l.id}">#${l.id} ${esc(l.name)} · ${l.segment ?? "-"} · ${l.status}</option>`).join("");
+  await loadLead();
+}
+
+function renderProfile(lead) {
+  const past = lead.conversations.filter(c => c.summary).map(c => `<p>${esc(c.summary)}</p>`).join("") || "<p>None</p>";
+  const prof = Object.entries(lead.profile).map(([k, v]) => `<span>${esc(k)}</span><span>${esc(Array.isArray(v) ? v.join(", ") : v)}</span>`).join("");
+  $("profile").innerHTML = `
+    <h2>Lead</h2>
+    <div class="kv"><span>Name</span><span>${esc(lead.name)}</span><span>City</span><span>${esc(lead.city)}</span>
+    <span>Segment</span><span>${esc(lead.segment)}</span><span>Source</span><span>${esc(lead.source)}</span>
+    <span>Status</span><span><b>${esc(lead.status)}</b></span><span>Score</span><span>${lead.score}</span>
+    <span>Consent</span><span>${lead.consent_channels.map(c => `<span class="pill">${esc(c)}</span>`).join("")}</span>
+    <span>Opted out</span><span>${lead.opted_out ? "yes" : "no"}</span></div>
+    <h2>Profile</h2><div class="kv">${prof || "<span>Nothing yet</span>"}</div>
+    <h2>Past conversations</h2>${past}`;
+}
+
+async function loadLead() {
+  const lead = await api("/leads/" + $("lead").value);
+  renderProfile(lead);
+  const open = lead.conversations.filter(c => !c.ended).pop();
+  convId = open ? open.id : null;
+  $("trace").href = convId ? `/conversations/${convId}/trace` : "#";
+  $("log").innerHTML = "";
+  if (open) for (const m of open.messages) if (m.role === "user" || m.role === "assistant") bubble(m.role, m.content);
+  if (!open || !open.messages.length) $("log").innerHTML = '<p class="empty">No open conversation. Say hi as the customer.</p>';
+}
+
+$("send").onsubmit = async (e) => {
+  e.preventDefault();
+  const text = $("text").value.trim();
+  if (!text) return;
+  $("text").value = "";
+  $("log").querySelector(".empty")?.remove();
+  bubble("user", text);
+  try {
+    const r = await api("/chat", { method: "POST", body: JSON.stringify({ lead_id: +$("lead").value, message: text }) });
+    bubble("assistant", r.reply);
+    const bits = [r.model ? `model: ${r.model}${r.used_fallback ? " (fallback)" : ""}` : "no model call"];
+    if (r.tools.length) bits.push("tools: " + r.tools.join(", "));
+    if (r.events.length) bits.push(r.events.join(" · "));
+    bits.push(`status: ${r.lead_status} · score ${r.score}`);
+    meta(bits.join("  |  "), r.used_fallback || r.events.some(e => e.startsWith("escalated") || e.startsWith("price check")));
+    convId = r.conversation_id;
+    $("trace").href = `/conversations/${convId}/trace`;
+    const lead = await api("/leads/" + $("lead").value);
+    renderProfile(lead);
+    const opt = $("lead").selectedOptions[0];
+    opt.textContent = `#${lead.id} ${lead.name} · ${lead.segment ?? "-"} · ${lead.status}`;
+  } catch (err) {
+    meta("Error: " + err.message, true);
+  }
+};
+
+$("lead").onchange = loadLead;
+$("end").onclick = async () => { await api(`/chat/${$("lead").value}/end`, { method: "POST" }); await loadLead(); };
+$("fail").onchange = () => api("/admin/failure", { method: "POST", body: JSON.stringify({ primary_down: $("fail").checked }) });
+api("/admin/failure").then(f => $("fail").checked = f.primary_down);
+loadLeads();
+</script>
+</body>
+</html>
