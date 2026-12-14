@@ -1,0 +1,59 @@
+# Product catalogue. Prices are illustrative (INR, GST inclusive) and are the
+# ONLY source of prices for the agent. Edit here, then call POST /admin/reload
+# (or restart) to sync into the products table.
+currency: INR
+
+plans:
+  - plan: elite
+    name: Cult Elite
+    description: Unlimited access to all Cult gyms and all group classes (yoga, HRX, dance, boxing, S&C).
+    features:
+      - All gyms in your city
+      - Unlimited group classes
+      - 2 free PT assessment sessions
+      - Pause membership up to 15 days per 6 months
+    prices:            # duration_months: price
+      1: 3999
+      3: 9999
+      6: 15999
+      12: 24999
+
+  - plan: pro
+    name: Cult Pro
+    description: Unlimited access to Cult gyms (gym floor only, no group classes).
+    features:
+      - All Cult gyms in your city
+      - 2 group classes per month
+      - 1 free PT assessment session
+    prices:
+      1: 2499
+      3: 6499
+      6: 10999
+      12: 16999
+
+  - plan: home
+    name: Cult Home
+    description: Live and on-demand online workouts at home. No gym access.
+    features:
+      - Live online classes daily
+      - On-demand workout library
+      - Diet and sleep tracking in the app
+    prices:
+      1: 499
+      3: 1199
+      6: 1999
+      12: 2999
+
+  - plan: pt_addon
+    name: Personal Training add-on
+    description: 12 one-to-one trainer sessions per month. Requires an Elite or Pro membership.
+    features:
+      - 12 PT sessions per month
+      - Personal workout and diet plan
+      - Monthly progress check-in
+    requires: [elite, pro]
+    prices:
+      1: 6000
+      3: 16500
+      6: 30000
+      12: 54000
