@@ -9,7 +9,7 @@ About 15 minutes, on the deployed URL. Open three tabs: chat UI (`/`), dashboard
 - [ ] "Simulate primary model failure" is off.
 - [ ] `GET /health` shows `keys.gemini` and `keys.groq` true (primary and first fallback; `keys.deepseek` for the paid last resort; `models` names them).
 - [ ] `data/sample_leads.csv` on the laptop (and the phone) for the import step.
-- [ ] Phone: open the chat UI once so the password is remembered.
+- [ ] Phone: open the chat UI once (the About panel shows on the first visit; it lists these scenarios with a line to type for each) and, if a `DEMO_PASSWORD` is set, log in so it is remembered.
 
 ## Script
 

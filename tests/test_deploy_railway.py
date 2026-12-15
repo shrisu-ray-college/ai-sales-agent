@@ -160,6 +160,9 @@ def test_first_run_creates_project_services_domains_and_waits(fake):
     assert api_vars["DATABASE_URL"].startswith("postgresql://u:p@ep-new") and api_vars["APP_ROLE"] == "api" and api_vars["SEED_HISTORY"] == "1"
     assert dash_vars["APP_ROLE"] == "dashboard" and dash_vars["SCHEDULER_ENABLED"] == "0" and dash_vars["DEMO_PASSWORD"] == "pw"
     assert api_vars["PORT"] == "8080" and ops(st, "DomainCreate")[0]["input"]["targetPort"] == 8080
+    # both services know both public URLs: payment links point at the api, the About panel links to the dashboard
+    assert api_vars["PUBLIC_BASE_URL"].startswith("http://127.0.0.1:") and api_vars["PUBLIC_BASE_URL"] == dash_vars["PUBLIC_BASE_URL"]
+    assert dash_vars["DASHBOARD_URL"].startswith("http://127.0.0.1:") and api_vars["DASHBOARD_URL"] == dash_vars["DASHBOARD_URL"]
     assert all(d["sha"] == "abc123" for d in st["rw_deploys"].values())
     assert all(d["polls"] == 2 for d in st["rw_deploys"].values())            # one request per poll for both services
     assert ("GET", "/health") in st["log"] and ("GET", "/_stcore/health") in st["log"]
@@ -182,6 +185,10 @@ def test_second_run_updates_in_place_and_keeps_the_password(fake):
     assert [v["input"]["branch"] for kind, op, *rest in later if op == "ServiceConnect" for v in rest] == ["release", "release"]
     assert all(vars_["DEMO_PASSWORD"] == first_pw for vars_ in st["rw_vars"].values())
     assert "keeping the DEMO_PASSWORD" in r.stdout
+    # a public demo clears the password on both services, whatever was there or given
+    r = run(base, {"BRANCH": "release", "PUBLIC_DEMO": "1"})
+    assert r.returncode == 0, r.stderr + r.stdout
+    assert all(vars_["DEMO_PASSWORD"] == "" for vars_ in st["rw_vars"].values()) and "PUBLIC_DEMO=1" in r.stdout
 
 
 def test_unknown_fields_and_commit_fall_back(fake):

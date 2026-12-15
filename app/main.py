@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Res
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 
-from app import agent, analyzer, clock, followups, importer, llm, ratelimit, report, settings
+from app import about, agent, analyzer, clock, followups, importer, llm, ratelimit, report, settings
 from app.catalog import sync_products
 from app.db import init_db, session_scope
 from app.leads import cancel_pending_followups
@@ -67,7 +67,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Sales Agent", lifespan=lifespan)
-OPEN_PATHS = {"/health"}
+OPEN_PATHS = {"/health", "/about"}      # no password: a visitor can always see what this is and whether it is up
 
 
 @app.middleware("http")
@@ -420,6 +420,12 @@ def health():
                                                     "fallbacks": [t["model"] for t in llm.fallback_targets()],
                                                     **{p: t["model"] for p, t in (settings.config()["llm"].get("by_purpose") or {}).items()}},
                 "prompt_version": PROMPT_VERSION}
+
+
+@app.get("/about")
+def about_page():
+    """What this deployment is and how to evaluate it (the chat UI's About panel reads this)."""
+    return about.about()
 
 
 @app.get("/")

@@ -34,9 +34,26 @@ SMTP_USER = os.getenv("SMTP_USER", "")
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
 TEST_INBOX = os.getenv("TEST_INBOX", "")
 SCHEDULER_ENABLED = os.getenv("SCHEDULER_ENABLED", "1") != "0"
-# Render sets RENDER_EXTERNAL_URL for each web service; used for payment links.
-PUBLIC_BASE_URL = (os.getenv("PUBLIC_BASE_URL") or os.getenv("RENDER_EXTERNAL_URL") or "http://localhost:8000").rstrip("/")
-# When set, every page except /health asks for this password (protects API credits on a public URL).
+APP_ROLE = os.getenv("APP_ROLE", "api")                      # scripts/start.sh: api (default) or dashboard
+
+
+def _public_base_url() -> str:
+    """The API's public URL, for payment links and the dashboard's link to the chat UI. Explicit PUBLIC_BASE_URL,
+    else what the host injects for this service (Render: RENDER_EXTERNAL_URL; Railway: RAILWAY_PUBLIC_DOMAIN,
+    only on the api service, since the dashboard's own domain is not the API's), else local."""
+    explicit = os.getenv("PUBLIC_BASE_URL") or os.getenv("RENDER_EXTERNAL_URL")
+    railway = os.getenv("RAILWAY_PUBLIC_DOMAIN", "") if APP_ROLE != "dashboard" else ""
+    return (explicit or (f"https://{railway}" if railway else "") or "http://localhost:8000").rstrip("/")
+
+
+PUBLIC_BASE_URL = _public_base_url()
+# The dashboard's public URL, linked from the chat UI's About panel (optional).
+DASHBOARD_URL = os.getenv("DASHBOARD_URL", "").rstrip("/")
+# Shown in About: the source repository and the commit a deployment runs (Railway/Render inject the commit).
+REPO_URL = os.getenv("REPO_URL", "https://github.com/shrisu-ray-college/ai-sales-agent").rstrip("/")
+GIT_COMMIT = os.getenv("GIT_COMMIT") or os.getenv("RAILWAY_GIT_COMMIT_SHA") or os.getenv("RENDER_GIT_COMMIT") or ""
+# When set, every page except /health and /about asks for this password (protects API credits on a public URL).
+# Leave it empty for a public demo that anyone can open and evaluate.
 DEMO_PASSWORD = os.getenv("DEMO_PASSWORD", "")
 SEED_IF_EMPTY = os.getenv("SEED_IF_EMPTY", "0") == "1"
 SEED_HISTORY = os.getenv("SEED_HISTORY", "0") == "1"

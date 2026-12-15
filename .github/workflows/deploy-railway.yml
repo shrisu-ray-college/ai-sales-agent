@@ -1,8 +1,10 @@
 # Deploys to Railway's Free plan (no card needed): two web services built from this repo's
 # Dockerfile, plus a free Neon Postgres. Runs on GitHub's runners, so nothing is needed locally.
 # Secrets (Settings → Secrets and variables → Actions): RAILWAY_TOKEN and NEON_API_KEY are
-# required; GEMINI_API_KEY / GROQ_API_KEY (the providers in config.yaml) make the chat answer; DEMO_PASSWORD is optional
-# (generated once and kept on the services when absent). Only the service URLs are printed.
+# required; GEMINI_API_KEY / GROQ_API_KEY / DEEPSEEK_API_KEY (the providers in config.yaml) make the chat answer.
+# The demo is public by default (anyone can open the chat UI and the dashboard); untick `public` to put
+# DEMO_PASSWORD on every page instead (generated once and kept on the services when the secret is absent).
+# Only the service URLs are printed.
 name: Deploy to Railway
 
 on:
@@ -16,6 +18,11 @@ on:
         description: Minutes to wait for the deployments to come up (0 = do not wait)
         required: false
         default: "20"
+      public:
+        description: "Public demo: no password, anyone can open the chat UI and the dashboard"
+        type: boolean
+        required: false
+        default: true
 
 concurrency: deploy
 permissions:
@@ -46,6 +53,7 @@ jobs:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
+          PUBLIC_DEMO: ${{ (github.event_name != 'workflow_dispatch' || inputs.public) && '1' || '0' }}
           RAILWAY_WORKSPACE_ID: ${{ vars.RAILWAY_WORKSPACE_ID }}
           BRANCH: ${{ inputs.branch || github.ref_name }}
           WAIT_MINUTES: ${{ inputs.wait_minutes }}

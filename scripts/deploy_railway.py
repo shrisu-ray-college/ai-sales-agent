@@ -10,8 +10,9 @@ Environment:
   NEON_API_KEY         Neon → Account settings → API keys        (required unless DATABASE_URL is set)
   DATABASE_URL         use an existing Postgres instead of creating one on Neon
   GEMINI_API_KEY, GROQ_API_KEY, DEEPSEEK_API_KEY, OPENAI_API_KEY, NVIDIA_API_KEY (passed to the services; chat needs the primary's)
-  DEMO_PASSWORD        basic-auth password; when unset the one already on the service is kept,
-                       or a random one is generated and left ONLY in the service's Railway variables
+  PUBLIC_DEMO          1 = no password: anyone can open the chat UI and the dashboard (the default in the workflow)
+  DEMO_PASSWORD        basic-auth password when PUBLIC_DEMO is not 1; when unset the one already on the service
+                       is kept, or a random one is generated and left ONLY in the service's Railway variables
   REPO                 github owner/name the services build from; default: $GITHUB_REPOSITORY
   BRANCH               default: $GITHUB_REF_NAME or main;  COMMIT_SHA  exact commit to deploy (optional)
   PROJECT_NAME         Railway project; default sales-agent   (services are named api and dashboard)
@@ -137,6 +138,9 @@ def current_variables(token, pid, eid, sid):
 
 
 def demo_password(token, pid, eid, services, given):
+    if env("PUBLIC_DEMO") == "1":
+        print("Railway: PUBLIC_DEMO=1, no password: anyone can open the chat UI and the dashboard")
+        return ""
     if given:
         return given
     for name, sid in services.items():
@@ -333,8 +337,8 @@ def main():
         ("api", {**common, "APP_ROLE": "api", "SEED_IF_EMPTY": "1", "SEED_HISTORY": "1"}, "/health"),
         ("dashboard", {**common, "APP_ROLE": "dashboard", "SCHEDULER_ENABLED": "0"}, "/_stcore/health"),
     ]
-    urls, started = {}, {}
-    for role, variables, health in specs:
+    urls, started, ready = {}, {}, []
+    for role, variables, health in specs:            # services and domains first: each service's variables name both URLs
         name, sid = pick_service(existing, role)
         if sid:
             connect_branch(token, sid, repo_slug, branch)
@@ -344,12 +348,16 @@ def main():
             print(f"Railway: created {name} ({sid}) from {repo_slug}@{branch}")
         applied = configure_instance(token, sid, eid, health, region)
         domain, port = ensure_domain(token, pid, eid, sid)
-        if port:                                   # the domain routes to a fixed port: make the app listen there
+        urls[role] = f"{SCHEME}://{domain}"
+        ready.append((role, sid, variables, port, applied))
+    for role, sid, variables, port, applied in ready:
+        # payment links and the About panel's links; a fixed-port domain means the app must listen on that port
+        variables = {**variables, "PUBLIC_BASE_URL": urls["api"], "DASHBOARD_URL": urls["dashboard"]}
+        if port:
             variables = {**variables, "PORT": str(port)}
         set_variables(token, pid, eid, sid, variables)   # otherwise Railway injects PORT and routes to it
-        urls[role] = f"{SCHEME}://{domain}"
         started[role] = deploy(token, sid, eid, commit)
-        print(f"    settings {sorted(applied)}; port {port or 'injected by Railway'}; deployment {started[role]}")
+        print(f"    {role}: settings {sorted(applied)}; port {port or 'injected by Railway'}; deployment {started[role]}")
 
     minutes = int(env("WAIT_MINUTES", "20"))
     results = {}
