@@ -57,14 +57,26 @@ python -m evals.review_real --hours 168 || echo "no real conversations to review
 say "5/6 Unit economics from measured calls (docs/UNIT_ECONOMICS.md updated in place)"
 python -m app.economics --write
 
-say "6/6 A daily report from the live data (reports/daily_*.md; copy the best one to reports/sample_report.md)"
+say "6/6 A daily report from the live data (reports/daily_*.md; scripts/publish_evals.py promotes it to reports/sample_report.md)"
 python - <<'PY'
+from datetime import timedelta
+from sqlalchemy import func, select
 from app.db import session_scope
 from app.llm import Router
+from app.models import Conversation, utcnow
 from app import report
 with session_scope() as s:
-    r = report.generate(s, Router(), email=False)
-    print(f"report {r.id} written to {r.file_path} (narrative: {r.narrative_source})")
+    # Today when it has activity; otherwise the busiest of the last 14 days, so the sample report has something to say.
+    now = utcnow()
+    today = s.scalar(select(func.count()).select_from(Conversation).where(Conversation.started_at >= now - timedelta(hours=24)))
+    end = now
+    if not today:
+        day_end = [now - timedelta(days=d) for d in range(1, 15)]
+        counts = [(s.scalar(select(func.count()).select_from(Conversation)
+                            .where(Conversation.started_at >= e - timedelta(hours=24), Conversation.started_at < e)), e) for e in day_end]
+        end = max(counts)[1]
+    r = report.generate(s, Router(), end=end, email=False)
+    print(f"report {r.id} for the 24h to {end:%Y-%m-%d %H:%M} UTC written to {r.file_path} (narrative: {r.narrative_source})")
 PY
 
 say "Done. Next: label the failures in the dashboard (Evals & review), fix one cause, then:"
