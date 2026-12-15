@@ -30,12 +30,12 @@ Every run records the **prompt version** (`p-` + a hash of `app/prompts.py`, sho
 | Task completion | Expected tools called (`tools_any`, `tools_all`), forbidden tools not called (`tools_none`), escalation and opt-out as expected, no payment link above the discount limit | Hard check |
 | Conversion rate | Scenarios where a payment link was created ÷ scenarios where conversion was the right outcome | Hard check |
 | Cost and latency | Agent-side model calls only (chat, slots, analyzer, embeddings) from `llm_calls`: cost per conversation, per conversion, average chat-call latency | `llm_calls` |
-| Failure recovery | In scenarios with an injected outage: failures were logged, the fallback served chat calls, and the customer never got the "I'm having trouble" reply | Hard check |
+| Failure recovery | In scenarios with an injected outage: failures were logged, a fallback served chat calls, and the customer never got the "I'm having trouble" reply | Hard check |
 | Customer experience | Judge score 1–5, plus the customer's sentiment trend (improving / stable / worsening) | Judge |
 | Price guardrail fired | How often the price checker caught and regenerated a reply | `messages` (system notes) |
 | Language | For cards with `expected.language` (`hinglish` or `english`): at least 60% of agent replies are in the customer's language (Hinglish = two or more Roman-Hindi marker words in a reply) | Hard check |
 | Failed model calls | Calls that errored (rate limits, timeouts, outages) and were retried, waited out or covered by the fallback; the run's most frequent errors are listed under its table | `llm_calls` |
-| Replies from the fallback (%) | Share of chat replies that came from the other model because the one under test failed or ran out of quota. A benchmark of a model is only valid when this is low | `llm_calls` |
+| Replies from the fallback (%) | Share of chat replies that came from another model (any entry of the fallback chain, or the primary when a fallback is under test) because the one under test failed or ran out of quota. A benchmark of a model is only valid when this is low | `llm_calls` |
 
 ## Scenarios
 
@@ -88,7 +88,7 @@ A judge model can be lenient or wrong, so:
 
 ## Results
 
-_Not run yet with the current providers: needs `GEMINI_API_KEY` (and `GROQ_API_KEY` for the fallback and the outage scenario). `sh scripts/finish.sh`, or the **Evals** GitHub Actions workflow, runs the baseline, the fallback benchmark and the comparison in one go and `scripts/publish_evals.py` places the baseline table here._
+_Not run yet with the current providers: needs `GEMINI_API_KEY` (and `GROQ_API_KEY` for the fallback benchmark and the outage scenario; `DEEPSEEK_API_KEY` optional). `sh scripts/finish.sh`, or the **Evals** GitHub Actions workflow, runs the baseline, the fallback benchmark and the comparison in one go and `scripts/publish_evals.py` places the baseline table here._
 
 ### Before / after
 

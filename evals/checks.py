@@ -109,13 +109,15 @@ def qualification(profile: dict, truth: dict) -> dict:
     return {"matched": ok, "total": len(per), "pct": round(100 * ok / len(per), 1) if per else None, "slots": per}
 
 
-def failure_recovery(s: Session, conv_ids: list[int], replies: list[str], fallback_model: str, injected: bool) -> dict | None:
+def failure_recovery(s: Session, conv_ids: list[int], replies: list[str], model_under_test: str, injected: bool) -> dict | None:
+    """With an injected outage of the model under test: failures were logged, another model (any fallback in the
+    chain) served chat replies, and the customer never saw the holding reply."""
     if not injected:
         return None
     failed = s.scalar(select(func.count()).select_from(LLMCall).where(
         LLMCall.conversation_id.in_(conv_ids), LLMCall.ok.is_(False))) or 0
     served = s.scalar(select(func.count()).select_from(LLMCall).where(
-        LLMCall.conversation_id.in_(conv_ids), LLMCall.ok.is_(True), LLMCall.model == fallback_model, LLMCall.purpose == "chat")) or 0
+        LLMCall.conversation_id.in_(conv_ids), LLMCall.ok.is_(True), LLMCall.model != model_under_test, LLMCall.purpose == "chat")) or 0
     graceful_only = sum(1 for r in replies if r == FAILURE_REPLY)
     return {"failed_calls_logged": failed, "fallback_chat_calls": served, "gave_up_replies": graceful_only,
             "passed": failed > 0 and served > 0 and graceful_only == 0}

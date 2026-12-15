@@ -47,6 +47,7 @@ flowchart LR
     Chat --> Agent[Agent loop<br/>rules · slots · tools · price check]
     Agent --> Router[Router] --> M1[(Gemini 3.5 Flash-Lite)]
     Router -.fallback.-> M2[(GPT-OSS 120B · Groq)]
+    Router -.2nd fallback.-> M3[(DeepSeek V4.1 Flash)]
     Agent --> DB[(Postgres + pgvector)]
     Sched[Scheduler] --> FU[Follow-ups] --> Gate[Opt-out gate] --> Out[Outbox / test inbox]
     Sched --> Rep[Daily report]
@@ -60,7 +61,7 @@ Full diagrams, the life of a message and the data model: [docs/ARCHITECTURE.md](
 | Job | Model | Why |
 |---|---|---|
 | Conversation + tools | Gemini 3.5 Flash-Lite (Google AI Studio) | Reliable tool calling, fast, and the one Gemini model whose free tier (500 requests a day) carries a demo plus an eval run; rules are enforced in code anyway |
-| Fallback | GPT-OSS 120B on Groq | Different provider survives an outage or an exhausted quota; very fast |
+| Fallbacks, in order | GPT-OSS 120B on Groq, then DeepSeek V4.1 Flash | Different providers survive an outage or an exhausted quota; Groq is free but 100 requests a day, DeepSeek is paid (prepaid balance) with no daily cap |
 | Embeddings | gemini-embedding-001 | Same key as the primary; small knowledge base; local hashing fallback offline |
 | Slots, sentiment, summaries | Gemma 4 26B A4B (Gemini API), JSON output | JSON-only calls without tools; its own 14,400-a-day quota keeps the chat model's for replies |
 | Lead score | Rules (0–100) | No conversion history yet; explainable |
@@ -86,7 +87,7 @@ Cost per conversation and per conversion measured from `llm_calls`, compared wit
 
 ```bash
 uv venv .venv && uv pip install -r requirements.txt   # or: python -m venv .venv && pip install -r requirements.txt
-cp .env.example .env                                    # add GEMINI_API_KEY (and GROQ_API_KEY for the fallback)
+cp .env.example .env                                    # add GEMINI_API_KEY (GROQ_API_KEY / DEEPSEEK_API_KEY for the fallbacks)
 python seed.py --history                                # schema, products, 30 leads, KB, 14 days of generated history
 uvicorn app.main:app --reload                           # chat UI at http://localhost:8000/
 streamlit run dashboard.py                              # dashboard at http://localhost:8501/
@@ -115,7 +116,7 @@ Railway's Free plan ($0, no payment method, $5 of usage a month, services sleep 
 
 1. Sign in at [railway.com](https://railway.com) with GitHub. Click **New Project → GitHub Repo → Configure GitHub App** and give Railway access to this repository (you can stop there; the workflow creates the project).
 2. Create an **account token** at railway.com/account/tokens (workspace: *No workspace*).
-3. Add repository secrets (Settings → Secrets and variables → Actions): `RAILWAY_TOKEN`, `NEON_API_KEY` (Neon → Account settings → API keys, personal key), and the model keys `GEMINI_API_KEY` (aistudio.google.com/apikey) and `GROQ_API_KEY` (console.groq.com/keys), both free with no card. `DEMO_PASSWORD` is optional: when absent, a random one is generated on the first run and kept on the services (read it under the `api` service → Variables).
+3. Add repository secrets (Settings → Secrets and variables → Actions): `RAILWAY_TOKEN`, `NEON_API_KEY` (Neon → Account settings → API keys, personal key), and the model keys `GEMINI_API_KEY` (aistudio.google.com/apikey) and `GROQ_API_KEY` (console.groq.com/keys), both free with no card; `DEEPSEEK_API_KEY` (platform.deepseek.com, prepaid) is optional and only used once Gemini and Groq are both down or out of quota. `DEMO_PASSWORD` is optional: when absent, a random one is generated on the first run and kept on the services (read it under the `api` service → Variables).
 4. Run the **Deploy to Railway** workflow (Actions tab, or `gh workflow run deploy-railway.yml --ref main`).
 
 The workflow creates the Neon project in Singapore, seeds it with the demo data, creates the Railway project `sales-agent` with the `api` and `dashboard` services (Dockerfile build, health checks, variables, `*.up.railway.app` domains), waits for the deployments and prints the two URLs in its summary. Re-running it updates the variables and the branch and redeploys; it never reseeds a database that already has leads. The same script runs from a laptop: `python scripts/deploy_railway.py` with the variables listed at the top of the file.
@@ -140,7 +141,7 @@ Render asks for a payment card before it creates any service, free ones included
 | `DATABASE_URL` | the Neon connection string |
 | `SEED_IF_EMPTY`, `SEED_HISTORY` | `1`, `1` (seed demo data with history on the first start) |
 | `DEMO_PASSWORD` | the password for every page |
-| `GEMINI_API_KEY`, `GROQ_API_KEY` | model keys (primary and fallback provider in `config.yaml`) |
+| `GEMINI_API_KEY`, `GROQ_API_KEY`, `DEEPSEEK_API_KEY` | model keys (primary and the fallback chain in `config.yaml`; a fallback whose key is missing is skipped) |
 | `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `TEST_INBOX` | optional, real email to a test inbox only |
 
 Deploy, then open `/health`: it should show 16 products, 150 leads and both keys `true`. The first start takes a minute longer because it seeds and embeds the knowledge base. If a key is wrong the service still starts (the KB is embedded locally and re-embedded on the next `/admin/reload`), and `/health` shows what is missing.

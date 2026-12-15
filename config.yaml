@@ -83,6 +83,7 @@ llm:
   providers:
     gemini: {base_url: "https://generativelanguage.googleapis.com/v1beta/openai/", key_env: GEMINI_API_KEY}
     groq: {base_url: "https://api.groq.com/openai/v1", key_env: GROQ_API_KEY}
+    deepseek: {base_url: "https://api.deepseek.com", key_env: DEEPSEEK_API_KEY}
     openai: {base_url: null, key_env: OPENAI_API_KEY}
   # Primary and fallback are on different providers, so one provider's outage (or exhausted quota) does not take
   # the chat down. Both have a free tier with no card, and the free quotas decided the picks (docs/MODELS.md →
@@ -94,10 +95,17 @@ llm:
     model: gemini-3.5-flash-lite
     reasoning_effort: low
     temperature: 1.0          # Google's recommendation for Gemini 3+; other models use 0.3
-  fallback:
-    provider: groq
-    model: openai/gpt-oss-120b
-    reasoning_effort: low
+  # Fallbacks are tried in order when the primary fails: Groq (free, 100 requests a day), then DeepSeek (paid,
+  # prepaid balance, no daily quota) so a day whose free quotas are spent still gets answers. DeepSeek thinks by
+  # default; thinking is turned off for a chat (fast, and thinking mode with tools requires reasoning_content to
+  # be replayed). A fallback without a key is skipped.
+  fallbacks:
+    - provider: groq
+      model: openai/gpt-oss-120b
+      reasoning_effort: low
+    - provider: deepseek
+      model: deepseek-flash
+      extra_body: {thinking: {type: disabled}}
   # Structured side jobs go to another model: slot extraction after every customer message and the analysis when
   # a chat ends are JSON-only calls without tools, where a mid-size open model is good enough, and each model has
   # its own daily quota, so the chat model keeps all of its own for replies. Gemma 4 on the Gemini API is free
@@ -126,6 +134,7 @@ llm:
     gemma-4-26b-a4b-it: {input: 0.042, output: 0.22}     # same
     gemini-embedding-001: {input: 0.15, output: 0.0}
     openai/gpt-oss-120b: {input: 0.33, output: 0.71}     # Groq
+    deepseek-flash: {input: 0.30, output: 1.20}          # DeepSeek V4.1 Flash, peak-hour cache-miss price (half off-peak)
     openai/gpt-oss-20b: {input: 0.17, output: 0.36}      # Groq
     gpt-4o-mini: {input: 0.15, output: 0.60}
     gpt-4o: {input: 2.50, output: 10.00}

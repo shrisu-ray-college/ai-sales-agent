@@ -7,7 +7,7 @@ About 15 minutes, on the deployed URL. Open three tabs: chat UI (`/`), dashboard
 - [ ] Both services awake: open `/health` and the dashboard 5 minutes early (free instances sleep when idle; or keep the cron ping on, see README → Deploy).
 - [ ] Chat UI → **Reset demo** (or `POST /admin/reset?history=true` for a populated dashboard).
 - [ ] "Simulate primary model failure" is off.
-- [ ] `GET /health` shows `keys.gemini` and `keys.groq` true (primary and fallback provider; `models` names them).
+- [ ] `GET /health` shows `keys.gemini` and `keys.groq` true (primary and first fallback; `keys.deepseek` for the paid last resort; `models` names them).
 - [ ] `data/sample_leads.csv` on the laptop (and the phone) for the import step.
 - [ ] Phone: open the chat UI once so the password is remembered.
 

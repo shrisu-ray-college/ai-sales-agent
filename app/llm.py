@@ -24,6 +24,7 @@ PROVIDERS = {
     "groq": {"base_url": "https://api.groq.com/openai/v1", "key_env": "GROQ_API_KEY"},
     "gemini": {"base_url": "https://generativelanguage.googleapis.com/v1beta/openai/", "key_env": "GEMINI_API_KEY"},
     "nvidia": {"base_url": "https://integrate.api.nvidia.com/v1", "key_env": "NVIDIA_API_KEY"},
+    "deepseek": {"base_url": "https://api.deepseek.com", "key_env": "DEEPSEEK_API_KEY"},
 }
 
 # Toggled from the UI / admin endpoint to demo the fallback path.
@@ -72,6 +73,15 @@ def provider(name: str) -> dict:
 
 def _api_key(provider_name: str) -> str:
     return settings.api_key(provider(provider_name)["key_env"])
+
+
+def fallback_targets(cfg: dict | None = None) -> list[dict]:
+    """The configured fallback chain, in order (config.yaml llm.fallbacks; a single llm.fallback still works)."""
+    cfg = cfg or settings.config()["llm"]
+    chain = cfg.get("fallbacks")
+    if chain is None:
+        chain = [cfg["fallback"]] if cfg.get("fallback") else []
+    return list(chain)
 
 
 SKIP_SIGNATURE = {"google": {"thought_signature": "skip_thought_signature_validator"}}
@@ -135,8 +145,9 @@ def _retry_after(exc: Exception) -> float | None:
 def key_status() -> dict:
     """Which configured providers have a key (for /health and the pre-flight check)."""
     cfg = settings.config()
-    names = {cfg["llm"]["primary"]["provider"], cfg["llm"]["fallback"]["provider"], cfg["embeddings"]["provider"],
+    names = {cfg["llm"]["primary"]["provider"], cfg["embeddings"]["provider"],
              cfg["evals"]["simulator"]["provider"], cfg["evals"]["judge"]["provider"],
+             *(t["provider"] for t in fallback_targets(cfg["llm"])),
              *(t["provider"] for t in (cfg["llm"].get("by_purpose") or {}).values())}
     return {n: bool(_api_key(n)) for n in sorted(names)}
 
@@ -147,9 +158,16 @@ def _cost(model: str, tokens_in: int, tokens_out: int) -> float:
 
 
 class Router:
-    def __init__(self, primary: dict | None = None, fallback: dict | None = None):
-        """By default the models come from config.yaml; evals pass explicit ones."""
-        self.primary, self.fallback = primary, fallback
+    def __init__(self, primary: dict | None = None, fallback: dict | list[dict] | None = None):
+        """By default the models come from config.yaml; evals pass explicit ones. `fallback` is one target or an
+        ordered list of them."""
+        self.primary = primary
+        self.fallback = [fallback] if isinstance(fallback, dict) else fallback
+
+    def fallbacks(self, cfg: dict | None = None) -> list[dict]:
+        """This router's fallback chain: the explicit one, else config.yaml's. Targets without a key are skipped."""
+        chain = self.fallback if self.fallback is not None else fallback_targets(cfg)
+        return [t for t in chain if _api_key(t["provider"])] or chain[:1]
 
     def target_for(self, purpose: str, cfg: dict | None = None) -> dict:
         """The model a call goes to first: config.yaml llm.by_purpose[purpose] when set (structured side jobs on
@@ -162,8 +180,8 @@ class Router:
              json_mode: bool = False, tool_choice: str | None = None,
              prompt_version: str | None = None) -> LLMResult:
         cfg = settings.config()["llm"]
-        targets = [("primary", self.target_for(purpose, cfg), 1 + cfg["max_retries"]),
-                   ("fallback", self.fallback or cfg["fallback"], 1)]
+        targets = [("primary", self.target_for(purpose, cfg), 1 + cfg["max_retries"])]
+        targets += [("fallback", t, 1) for t in self.fallbacks(cfg)]
         # Free tiers rate-limit per minute: a short Retry-After is waited out (a few times per call) instead of
         # giving the turn to the fallback. A long one (daily quota) falls through at once.
         waits_left, max_wait = cfg.get("rate_limit_max_waits", 3), cfg.get("rate_limit_wait_seconds", 45)
@@ -257,7 +275,8 @@ router = Router()
 def main() -> None:
     """`python -m app.llm`: show the configured models and which keys are present; exit 1 if the primary has none."""
     cfg = settings.config()
-    jobs = [("primary", cfg["llm"]["primary"]), ("fallback", cfg["llm"]["fallback"]), ("embeddings", cfg["embeddings"]),
+    jobs = [("primary", cfg["llm"]["primary"]),
+            *((f"fallback {i}", t) for i, t in enumerate(fallback_targets(cfg["llm"]), 1)), ("embeddings", cfg["embeddings"]),
             *((f"{purpose} calls", t) for purpose, t in (cfg["llm"].get("by_purpose") or {}).items()),
             ("eval simulator", cfg["evals"]["simulator"]), ("eval judge", cfg["evals"]["judge"])]
     missing = []
