@@ -124,10 +124,15 @@ def failure_recovery(s: Session, conv_ids: list[int], replies: list[str], fallba
 def cost_latency(s: Session, conv_ids: list[int]) -> dict:
     calls = list(s.scalars(select(LLMCall).where(LLMCall.conversation_id.in_(conv_ids), LLMCall.purpose.in_(AGENT_PURPOSES))))
     chat = sorted(c.latency_ms for c in calls if c.ok and c.purpose == "chat")
+    chat_models: dict[str, int] = {}
+    for c in calls:
+        if c.ok and c.purpose == "chat":
+            chat_models[c.model] = chat_models.get(c.model, 0) + 1
     return {"calls": len(calls), "cost_usd": round(sum(c.cost_usd for c in calls), 6),
             "input_tokens": sum(c.input_tokens for c in calls), "output_tokens": sum(c.output_tokens for c in calls),
             "chat_latency_avg_ms": round(sum(chat) / len(chat)) if chat else None,
-            "chat_latency_p95_ms": chat[int(0.95 * (len(chat) - 1))] if chat else None}
+            "chat_latency_p95_ms": chat[int(0.95 * (len(chat) - 1))] if chat else None,
+            "failed_calls": sum(1 for c in calls if not c.ok), "chat_models": chat_models}
 
 
 # Roman-script Hindi function words. A reply with any of them counts as Hinglish; English replies
