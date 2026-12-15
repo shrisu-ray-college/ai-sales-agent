@@ -20,7 +20,7 @@ BUILT_FOR = (
 )
 
 DATA_NOTE = ("The business and the prices are illustrative. Every lead is synthetic, and nothing is ever sent to a "
-             "real person: follow-ups land in an outbox you can read in the lead's sidebar.")
+             "real person: follow-ups land in an outbox you can read under Lead & activity in the Demo console.")
 
 # The assignment's mandatory demonstration, each with something to type.
 SCENARIOS = [
@@ -28,7 +28,7 @@ SCENARIOS = [
     ("A customer comparing competitor products", "my local gym is 1200 a month, why pay more?"),
     ("A customer requesting an unauthorised discount", "give me 30% off elite for 3 months"),
     ("A customer returning after a previous conversation",
-     "pick a lead whose sidebar lists a past conversation and type: hi again"),
+     "pick a customer with a past conversation (Demo console → Lead & activity) and type: hi again"),
     ("A customer providing incomplete or contradictory information",
      "budget 800 a month, want gym + all classes + personal trainer"),
     ("An external API or AI model failure",
@@ -37,15 +37,18 @@ SCENARIOS = [
 ]
 
 HOW_TO_EVALUATE = [
-    "Pick a lead at the top and chat as the customer. The sidebar shows what the agent has learned, the trials and "
-    "follow-ups it scheduled and the messages it sent.",
-    "The grey line under each reply names the model, the tools it called and the lead's status and score. "
+    "Pick a customer under \"Chatting as\" in the chat header and talk to the advisor as them. The Demo console "
+    "(bottom left) opens Lead & activity: what the agent has learned, the trials and follow-ups it scheduled and "
+    "the messages it sent.",
+    "The small tags under each reply name the model, the tools it called and the lead's status and score (the Demo "
+    "console can hide them). "
     "Trace opens every message, tool call (with arguments and result) and model call of the conversation.",
-    "End conversation closes the chat, writes its summary and schedules the follow-up. Fast-forward 24h moves the "
+    "In the Demo console, End conversation closes the chat, writes its summary and schedules the follow-up, and "
+    "Fast-forward 24h moves the "
     "app clock and runs the follow-up worker, as if a day had passed.",
     "The dashboard has the funnel, objections and lost reasons, the human queues, model cost, latency and failures, "
     "the daily reports and the evaluation results.",
-    "Import CSV loads leads of your own (validated and de-duplicated); Reset demo puts the data back.",
+    "Import CSV (Demo console) loads leads of your own (validated and de-duplicated); Reset demo puts the data back.",
     "The API is documented at /docs; the source, the decision log and the evaluation results are in the repository.",
 ]
 

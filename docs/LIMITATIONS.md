@@ -6,7 +6,7 @@ What this system does not do, or does only partly, and what it would take to cha
 - **Channels.** Only web chat is live. WhatsApp and SMS are simulated through the outbox; email goes only to a test inbox. A real channel needs a sender in `app/channels.py` and an inbound webhook.
 - **No voice.** Inbound calls are out of scope.
 - **Payments are simulated.** The payment link page marks a lead converted; there is no gateway, refund or failed-payment handling.
-- **Trial attendance is recorded by hand.** A trainer or the dashboard marks a trial attended or missed (chat UI sidebar, dashboard Lead drill-down, or `POST /trials/{id}/outcome`); nothing is wired to a centre's check-in system, so an unmarked trial stays "booked".
+- **Trial attendance is recorded by hand.** A trainer or the dashboard marks a trial attended or missed (chat UI Demo console, dashboard Lead drill-down, or `POST /trials/{id}/outcome`); nothing is wired to a centre's check-in system, so an unmarked trial stays "booked".
 - **The business is illustrative.** Plans, prices, policies (pause, transfer, refund) and centres are a plausible Cult.fit-style catalogue written for this project, not the company's real terms. Changing them is a `products.yaml` or `data/kb` edit plus `/admin/reload`.
 - **English and Hinglish only**, and only as far as the model handles it. One Hinglish persona card and a marker-word language check exist; they test that the agent *stays* in Hinglish, not that its Hindi is good.
 

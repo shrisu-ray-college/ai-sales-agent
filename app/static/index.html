@@ -3,83 +3,365 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sales Agent · Chat</title>
+<meta name="theme-color" content="#0b0f14">
+<title>Membership Support · Chat with an advisor</title>
 <style>
-  :root { --bg:#f6f6f4; --card:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e3e3de; --accent:#e4572e; --me:#1d1d1b; }
-  * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--ink); }
-  header { display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:10px 16px; background:var(--card); border-bottom:1px solid var(--line); }
-  header h1 { font-size:16px; margin:0 12px 0 0; }
-  select, button, input[type=text] { font:inherit; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  :root {
+    --ink:#0f1720; --ink-2:#344054; --muted:#667085; --line:#e6e8ec; --bg:#f4f5f7; --card:#fff;
+    --dark:#0b0f14; --dark-2:#141a22; --accent:#ff5a36; --accent-2:#ff8a3d; --ok:#12b76a; --warn:#b42318;
+    --radius:18px; --shadow:0 18px 50px rgba(8,11,15,.28);
+  }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--ink); background:var(--bg); -webkit-font-smoothing:antialiased; }
+  button, select, input { font:inherit; color:inherit; }
   button { cursor:pointer; }
-  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
-  label.toggle { display:flex; gap:6px; align-items:center; color:var(--muted); font-size:14px; }
-  main { display:grid; grid-template-columns: 300px 1fr; height: calc(100vh - 58px); }
-  aside { border-right:1px solid var(--line); padding:14px 16px; overflow:auto; background:var(--card); font-size:14px; }
-  aside h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:16px 0 6px; }
-  .pill { display:inline-block; padding:2px 8px; border-radius:99px; background:#f0efe9; font-size:12px; margin:2px 4px 2px 0; }
-  .kv { display:grid; grid-template-columns: 110px 1fr; gap:2px 8px; }
-  .kv span:nth-child(odd) { color:var(--muted); }
-  section.chat { display:flex; flex-direction:column; min-height:0; }
-  #log { flex:1; overflow:auto; padding:18px; display:flex; flex-direction:column; gap:10px; }
-  .msg { max-width:72%; padding:9px 12px; border-radius:12px; white-space:pre-wrap; word-wrap:break-word; }
-  .user { align-self:flex-end; background:var(--me); color:#fff; border-bottom-right-radius:3px; }
-  .assistant { align-self:flex-start; background:var(--card); border:1px solid var(--line); border-bottom-left-radius:3px; }
-  .assistant a { color:var(--accent); }
-  .meta { align-self:flex-start; font-size:12px; color:var(--muted); margin-top:-6px; }
-  .meta.warn { color:#b3261e; }
-  form.send { display:flex; gap:8px; padding:12px 16px; border-top:1px solid var(--line); background:var(--card); }
-  form.send input { flex:1; }
-  .empty { color:var(--muted); margin:auto; }
-  .fu { border-left:3px solid var(--line); padding:4px 8px; margin:6px 0; white-space:pre-wrap; }
-  .fu.sent { border-color:#2e7d32; } .fu.pending { border-color:#f9a825; } .fu.cancelled, .fu.blocked { border-color:#b3261e; }
+  a { color:var(--accent); }
+  :focus-visible { outline:3px solid rgba(255,90,54,.45); outline-offset:2px; }
+  @media (prefers-reduced-motion: reduce) { * { animation:none !important; transition:none !important; scroll-behavior:auto !important; } }
+
+  /* ---------- top bar ---------- */
+  .nav { position:absolute; inset:0 0 auto 0; z-index:5; display:flex; align-items:center; gap:28px; padding:18px clamp(16px,4vw,48px); color:#fff; }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:800; font-size:20px; letter-spacing:-.02em; color:#fff; text-decoration:none; }
+  .brand .mark { width:34px; height:34px; border-radius:10px; background:linear-gradient(135deg,var(--accent),var(--accent-2)); display:grid; place-items:center; box-shadow:0 6px 18px rgba(255,90,54,.45); }
+  .brand small { font-weight:600; font-size:12px; letter-spacing:.12em; text-transform:uppercase; color:rgba(255,255,255,.65); margin-left:2px; }
+  .nav .links { display:flex; gap:22px; margin-left:12px; }
+  .nav .links a { color:rgba(255,255,255,.82); text-decoration:none; font-weight:600; font-size:14px; }
+  .nav .links a:hover { color:#fff; }
+  .nav .right { margin-left:auto; display:flex; gap:10px; align-items:center; }
+  .nav .right a, .btn-ghost { color:#fff; text-decoration:none; font-weight:600; font-size:14px; padding:8px 14px; border-radius:999px; border:1px solid rgba(255,255,255,.28); background:rgba(255,255,255,.06); backdrop-filter:blur(6px); }
+  .nav .right a:hover, .btn-ghost:hover { background:rgba(255,255,255,.16); }
+
+  /* ---------- hero ---------- */
+  .hero { position:relative; min-height:660px; background:var(--dark); color:#fff; overflow:hidden; isolation:isolate; }
+  .hero-art { position:absolute; inset:0; width:100%; height:100%; z-index:-2; }
+  .hero::after { content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(90deg,rgba(8,11,15,.92) 0%,rgba(8,11,15,.62) 33%,rgba(8,11,15,.06) 60%,rgba(8,11,15,.12) 100%),linear-gradient(180deg,rgba(8,11,15,.5),transparent 28%,transparent 76%,rgba(8,11,15,.8)); }
+  .hero-inner { max-width:1240px; margin:0 auto; padding:124px clamp(16px,4vw,48px) 72px; display:grid; grid-template-columns:minmax(0,1fr) 430px; gap:48px; align-items:start; }
+  .eyebrow { display:inline-flex; align-items:center; gap:8px; padding:6px 12px; border-radius:999px; background:rgba(255,90,54,.16); border:1px solid rgba(255,90,54,.4); color:#ffc4b5; font-size:12px; font-weight:700; letter-spacing:.1em; text-transform:uppercase; }
+  .eyebrow i { width:8px; height:8px; border-radius:50%; background:var(--ok); box-shadow:0 0 0 4px rgba(18,183,106,.25); }
+  h1 { font-size:clamp(34px,5.2vw,60px); line-height:1.02; letter-spacing:-.035em; margin:18px 0 14px; font-weight:850; max-width:15ch; }
+  h1 em { font-style:normal; background:linear-gradient(90deg,var(--accent),var(--accent-2)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .lede { font-size:18px; color:rgba(255,255,255,.82); max-width:46ch; margin:0 0 26px; }
+  .actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; max-width:520px; }
+  .action { text-align:left; display:flex; gap:12px; align-items:center; padding:14px 16px; border-radius:14px; border:1px solid rgba(255,255,255,.16); background:rgba(255,255,255,.07); backdrop-filter:blur(8px); color:#fff; transition:transform .15s, background .15s, border-color .15s; }
+  .action:hover { transform:translateY(-2px); background:rgba(255,255,255,.13); border-color:rgba(255,138,61,.6); }
+  .action .ico { flex:none; width:38px; height:38px; border-radius:11px; background:linear-gradient(135deg,var(--accent),var(--accent-2)); display:grid; place-items:center; }
+  .action b { display:block; font-size:15px; line-height:1.2; }
+  .action span { display:block; font-size:12.5px; color:rgba(255,255,255,.7); line-height:1.3; margin-top:2px; }
+  .trust { display:flex; flex-wrap:wrap; gap:8px 22px; margin-top:28px; color:rgba(255,255,255,.72); font-size:13.5px; }
+  .trust span { display:inline-flex; align-items:center; gap:7px; }
+  .trust svg { color:var(--accent-2); }
+
+  /* ---------- chat widget ---------- */
+  .widget { background:var(--card); color:var(--ink); border-radius:22px; box-shadow:var(--shadow); overflow:hidden; display:flex; flex-direction:column; height:600px; max-height:calc(100vh - 150px); min-height:480px; border:1px solid rgba(255,255,255,.1); }
+  .w-head { display:flex; align-items:center; gap:12px; padding:14px 16px; background:linear-gradient(135deg,#171d26,#0f141b); color:#fff; }
+  .avatar { position:relative; flex:none; width:44px; height:44px; border-radius:50%; background:linear-gradient(135deg,var(--accent),var(--accent-2)); display:grid; place-items:center; box-shadow:0 4px 14px rgba(255,90,54,.4); }
+  .avatar::after { content:""; position:absolute; right:0; bottom:0; width:12px; height:12px; border-radius:50%; background:var(--ok); border:2px solid #121821; }
+  .w-head h2 { margin:0; font-size:16px; line-height:1.2; }
+  .w-head p { margin:2px 0 0; font-size:12.5px; color:rgba(255,255,255,.68); }
+  .as { margin-left:auto; display:flex; flex-direction:column; align-items:flex-end; gap:3px; min-width:0; }
+  .as label { font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; color:rgba(255,255,255,.55); white-space:nowrap; }
+  #lead { max-width:170px; padding:5px 26px 5px 10px; border-radius:999px; border:1px solid rgba(255,255,255,.25); background:rgba(255,255,255,.08) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3'><path d='M6 9l6 6 6-6'/></svg>") no-repeat right 9px center; color:#fff; font-size:13px; appearance:none; text-overflow:ellipsis; }
+  #lead option { color:#111; }
+  #log { flex:1; overflow-y:auto; padding:18px 16px 8px; display:flex; flex-direction:column; gap:12px; scroll-behavior:smooth;
+    background:#eef0f3 url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='150' height='150' viewBox='0 0 150 150'><g fill='none' stroke='%23d3d8df' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'><g transform='rotate(-24 36 40)'><path d='M22 40h28M17 32v16M24 28v24M48 28v24M55 32v16'/></g><g transform='rotate(18 112 98)'><path d='M98 98h28M93 90v16M100 86v24M124 86v24M131 90v16'/></g><circle cx='108' cy='32' r='13'/><path d='M100 22c0-14 16-14 16 0'/><circle cx='34' cy='112' r='13'/><path d='M26 102c0-14 16-14 16 0'/></g></svg>"); }
+  .row { display:flex; gap:8px; align-items:flex-end; max-width:100%; animation:pop .22s ease-out; }
+  .row.user { justify-content:flex-end; }
+  .row .sm { flex:none; width:28px; height:28px; border-radius:50%; display:grid; place-items:center; font-size:11px; font-weight:800; color:#fff; background:linear-gradient(135deg,var(--accent),var(--accent-2)); }
+  .row.user .sm { background:#1d2733; order:2; }
+  .stack { display:flex; flex-direction:column; gap:6px; min-width:0; max-width:82%; }
+  .row.user .stack { align-items:flex-end; }
+  .bubble { padding:10px 14px; border-radius:18px; white-space:pre-wrap; overflow-wrap:anywhere; box-shadow:0 1px 2px rgba(16,24,40,.08); }
+  .assistant .bubble { background:#fff; border-bottom-left-radius:5px; }
+  .user .bubble { background:linear-gradient(135deg,var(--accent),#ff7a3a); color:#fff; border-bottom-right-radius:5px; }
+  .bubble a { font-weight:700; }
+  .user .bubble a { color:#fff; }
+  .ts { font-size:11px; color:var(--muted); padding:0 4px; }
+  .details { display:flex; flex-wrap:wrap; gap:5px; }
+  body.hide-details .details { display:none; }
+  .chip { display:inline-flex; align-items:center; gap:5px; padding:2px 9px; border-radius:999px; font-size:11.5px; line-height:1.6; background:#e4e7ec; color:#475467; }
+  .chip.model { background:#e0efff; color:#175cd3; } .chip.tool { background:#fff1e8; color:#b93815; }
+  .chip.warn { background:#fee4e2; color:var(--warn); } .chip.ok { background:#d1fadf; color:#05603a; }
+  .notice { align-self:center; max-width:92%; text-align:center; font-size:12.5px; color:#475467; background:rgba(255,255,255,.85); border:1px solid var(--line); border-radius:999px; padding:5px 13px; }
+  .notice.warn { color:var(--warn); border-color:#fda29b; background:#fff5f4; }
+  .day { align-self:center; font-size:11.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:#667085; background:#e4e7ec; border-radius:999px; padding:3px 12px; }
+  .card-pay, .card-trial { border-radius:16px; padding:14px; background:#fff; border:1px solid var(--line); box-shadow:0 6px 18px rgba(16,24,40,.08); }
+  .card-pay { border-top:4px solid var(--accent); }
+  .card-trial { border-top:4px solid var(--ok); }
+  .card-pay h4, .card-trial h4 { margin:0 0 2px; font-size:14.5px; } .card-pay p, .card-trial p { margin:0 0 10px; font-size:13px; color:var(--muted); }
+  .card-trial p { margin:0; font-size:14px; color:var(--ink); font-weight:600; }
+  .btn { display:inline-block; text-decoration:none; text-align:center; padding:9px 16px; border-radius:999px; font-weight:700; border:0; color:#fff !important; background:linear-gradient(135deg,var(--accent),var(--accent-2)); box-shadow:0 6px 16px rgba(255,90,54,.35); }
+  .btn:hover { filter:brightness(1.05); }
+  .typing .bubble { display:flex; gap:4px; padding:13px 15px; }
+  .typing i { width:7px; height:7px; border-radius:50%; background:#98a2b3; animation:blink 1.1s infinite ease-in-out; } .typing i:nth-child(2){animation-delay:.15s} .typing i:nth-child(3){animation-delay:.3s}
+  @keyframes blink { 0%,80%,100%{opacity:.25; transform:translateY(0)} 40%{opacity:1; transform:translateY(-3px)} }
+  @keyframes pop { from{opacity:0; transform:translateY(6px)} to{opacity:1; transform:none} }
+  .welcome { margin:auto; text-align:center; color:var(--ink-2); max-width:280px; padding:10px; }
+  .welcome .big { width:64px; height:64px; margin:0 auto 12px; border-radius:50%; background:linear-gradient(135deg,var(--accent),var(--accent-2)); display:grid; place-items:center; box-shadow:0 10px 24px rgba(255,90,54,.35); }
+  .welcome h3 { margin:0 0 4px; font-size:17px; } .welcome p { margin:0; font-size:13.5px; color:var(--muted); }
+  .quick { display:flex; flex-wrap:wrap; gap:7px; padding:10px 14px 0; background:#fff; border-top:1px solid var(--line); }
+  .quick:empty { display:none; }
+  .quick button { border:1px solid #fcc3b3; background:#fff6f2; color:#b93815; border-radius:999px; padding:5px 12px; font-size:13px; font-weight:600; }
+  .quick button:hover { background:#ffe9df; }
+  form.send { display:flex; gap:8px; padding:12px 14px; background:#fff; }
+  .quick:empty + form.send { border-top:1px solid var(--line); }
+  form.send input { flex:1; min-width:0; padding:11px 16px; border-radius:999px; border:1px solid #d0d5dd; background:#f9fafb; }
+  form.send input:focus { background:#fff; border-color:var(--accent); outline:none; box-shadow:0 0 0 4px rgba(255,90,54,.15); }
+  form.send button { flex:none; width:44px; height:44px; border-radius:50%; border:0; background:linear-gradient(135deg,var(--accent),var(--accent-2)); display:grid; place-items:center; box-shadow:0 6px 16px rgba(255,90,54,.35); }
+  form.send button:disabled { filter:grayscale(1); opacity:.5; cursor:default; }
+  .fine { padding:0 16px 12px; background:#fff; font-size:11.5px; color:var(--muted); text-align:center; }
+
+  /* ---------- sections below the hero ---------- */
+  .band { position:relative; background:var(--dark-2); color:#fff; overflow:hidden; isolation:isolate; }
+  .band-art { position:absolute; inset:0; width:100%; height:100%; z-index:-1; opacity:.9; }
+  .wrap { max-width:1240px; margin:0 auto; padding:64px clamp(16px,4vw,48px); }
+  .band h2, .light h2 { font-size:clamp(26px,3.4vw,38px); letter-spacing:-.025em; line-height:1.1; margin:0 0 8px; }
+  .band .sub, .light .sub { color:rgba(255,255,255,.72); margin:0 0 30px; max-width:58ch; }
+  .light .sub { color:var(--muted); }
+  .cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px; }
+  .plan { position:relative; padding:24px; border-radius:var(--radius); background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.14); backdrop-filter:blur(6px); }
+  .plan.best { border-color:rgba(255,138,61,.7); background:linear-gradient(160deg,rgba(255,90,54,.2),rgba(255,255,255,.05)); }
+  .plan .tag { position:absolute; top:-11px; right:18px; background:linear-gradient(135deg,var(--accent),var(--accent-2)); font-size:11px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; padding:3px 10px; border-radius:999px; }
+  .plan h3 { margin:0 0 4px; font-size:21px; } .plan p { margin:0 0 14px; color:rgba(255,255,255,.75); font-size:14px; }
+  .plan ul { list-style:none; margin:0 0 18px; padding:0; display:grid; gap:7px; font-size:14px; }
+  .plan li { display:flex; gap:9px; align-items:flex-start; } .plan li svg { flex:none; color:var(--accent-2); margin-top:3px; }
+  .plan button { width:100%; padding:10px; border-radius:999px; border:1px solid rgba(255,255,255,.3); background:rgba(255,255,255,.08); color:#fff; font-weight:700; }
+  .plan button:hover { background:rgba(255,255,255,.18); }
+  .light { background:#fff; }
+  .steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px; counter-reset:s; }
+  .step { padding:22px; border-radius:var(--radius); background:var(--bg); border:1px solid var(--line); position:relative; }
+  .step::before { counter-increment:s; content:counter(s); width:34px; height:34px; border-radius:50%; display:grid; place-items:center; background:var(--dark); color:#fff; font-weight:800; margin-bottom:12px; }
+  .step h3 { margin:0 0 4px; font-size:17px; } .step p { margin:0; color:var(--muted); font-size:14px; }
+  footer.foot { background:var(--dark); color:rgba(255,255,255,.6); font-size:13px; }
+  footer.foot .wrap { padding:26px clamp(16px,4vw,48px); display:flex; flex-wrap:wrap; gap:10px 24px; justify-content:space-between; }
+  footer.foot a { color:rgba(255,255,255,.8); }
+
+  /* ---------- demo console ---------- */
+  .fab { position:fixed; left:16px; bottom:16px; z-index:30; display:flex; align-items:center; gap:8px; padding:11px 16px; border-radius:999px; border:1px solid rgba(255,255,255,.2); background:rgba(15,20,27,.92); color:#fff; font-weight:700; font-size:14px; box-shadow:0 10px 30px rgba(0,0,0,.35); backdrop-filter:blur(8px); }
+  .fab:hover { background:#000; }
+  .scrim { position:fixed; inset:0; z-index:40; background:rgba(8,11,15,.5); opacity:0; pointer-events:none; transition:opacity .2s; }
+  .drawer { position:fixed; z-index:41; top:0; bottom:0; left:0; width:min(420px,100vw); background:#fff; box-shadow:var(--shadow); transform:translateX(-102%); transition:transform .25s ease; display:flex; flex-direction:column; }
+  body.console-open .drawer { transform:none; } body.console-open .scrim { opacity:1; pointer-events:auto; }
+  .d-head { display:flex; align-items:center; gap:10px; padding:16px 18px; background:var(--dark); color:#fff; }
+  .d-head h2 { margin:0; font-size:17px; } .d-head p { margin:0; font-size:12.5px; color:rgba(255,255,255,.65); }
+  .d-head .x { margin-left:auto; width:34px; height:34px; border-radius:50%; border:1px solid rgba(255,255,255,.25); background:transparent; color:#fff; font-size:18px; line-height:1; }
+  .tabs { display:flex; border-bottom:1px solid var(--line); }
+  .tabs button { flex:1; padding:12px; border:0; background:transparent; font-weight:700; color:var(--muted); border-bottom:3px solid transparent; }
+  .tabs button[aria-selected=true] { color:var(--ink); border-bottom-color:var(--accent); }
+  .d-body { flex:1; overflow:auto; padding:16px 18px 28px; font-size:14px; }
+  .group { margin-bottom:20px; } .group h3 { margin:0 0 8px; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+  .ctl { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .ctl button, .ctl a.b { padding:8px 13px; border-radius:10px; border:1px solid #d0d5dd; background:#fff; font-weight:600; font-size:13.5px; text-decoration:none; color:var(--ink); }
+  .ctl button:hover, .ctl a.b:hover { background:#f2f4f7; }
+  .ctl button.danger { color:var(--warn); border-color:#fda29b; }
+  .sw { display:flex; align-items:center; gap:9px; margin:7px 0; color:var(--ink-2); font-size:14px; cursor:pointer; } .sw input { width:17px; height:17px; accent-color:var(--accent); }
+  .pill { display:inline-block; padding:2px 9px; border-radius:99px; background:#f2f4f7; font-size:12px; margin:2px 4px 2px 0; color:#344054; }
+  .hint { color:var(--muted); font-size:12.5px; margin:6px 0 0; }
+  #profile h2 { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:18px 0 6px; } #profile h2:first-child { margin-top:0; }
+  .kv { display:grid; grid-template-columns:110px 1fr; gap:3px 8px; } .kv > span:nth-child(odd) { color:var(--muted); }
+  .fu { border-left:3px solid var(--line); padding:4px 9px; margin:7px 0; white-space:pre-wrap; background:#fafafa; border-radius:0 8px 8px 0; }
+  .fu.sent { border-color:var(--ok); } .fu.pending { border-color:#f79009; } .fu.cancelled,.fu.blocked { border-color:var(--warn); }
   .fu small { color:var(--muted); display:block; }
-  header .links { margin-left:auto; display:flex; gap:10px; align-items:center; }
-  header .links a { color:var(--muted); }
-  dialog { width:min(720px, 92vw); max-height:88vh; border:1px solid var(--line); border-radius:14px; padding:0; }
-  dialog::backdrop { background:rgba(0,0,0,.35); }
-  .about { padding:22px 26px 26px; font-size:14px; }
-  .about h2 { margin:0 0 4px; font-size:20px; }
-  .about h3 { margin:18px 0 6px; font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
-  .about p { margin:8px 0; }
-  .about ol { padding-left:20px; margin:6px 0; } .about ol li { margin:4px 0; }
-  .about table { border-collapse:collapse; width:100%; } .about td { padding:5px 8px 5px 0; vertical-align:top; border-top:1px solid var(--line); }
-  .about td:first-child { color:var(--muted); width:42%; } .about code { background:#f0efe9; padding:1px 5px; border-radius:4px; }
-  .about .foot { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-top:18px; color:var(--muted); font-size:13px; }
-  .about .foot a { color:var(--accent); margin-right:10px; }
-  @media (max-width: 760px) { main { grid-template-columns: 1fr; height:auto; } aside { border-right:0; border-bottom:1px solid var(--line); } #log { min-height:55vh; } .msg { max-width:88%; } header .links { margin-left:0; } }
+
+  /* ---------- about dialog ---------- */
+  dialog#about { width:min(760px,94vw); max-height:90vh; border:0; border-radius:22px; padding:0; box-shadow:var(--shadow); overflow:auto; }
+  dialog#about::backdrop { background:rgba(8,11,15,.6); backdrop-filter:blur(3px); }
+  .about { font-size:14px; }
+  .about .top { padding:26px 28px 20px; background:linear-gradient(135deg,#171d26,#0b0f14); color:#fff; }
+  .about .top h2 { margin:0 0 6px; font-size:24px; letter-spacing:-.02em; } .about .top p { margin:0; color:rgba(255,255,255,.8); }
+  .about .main { padding:6px 28px 26px; }
+  .about p { margin:9px 0; }
+  .about h3 { margin:20px 0 6px; font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+  .about ol { padding-left:20px; margin:6px 0; } .about ol li { margin:5px 0; }
+  .about table { border-collapse:collapse; width:100%; } .about td { padding:7px 10px 7px 0; vertical-align:top; border-top:1px solid var(--line); }
+  .about td:first-child { color:var(--ink-2); font-weight:600; width:42%; } .about code { background:#f2f4f7; padding:1px 6px; border-radius:5px; }
+  .about .foot { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-top:20px; color:var(--muted); font-size:13px; }
+  .about .foot a { margin-right:12px; font-weight:600; }
+  .about .go { text-align:right; margin:16px 0 0; }
+
+  /* ---------- responsive ---------- */
+  @media (max-width:1020px) {
+    .hero-inner { grid-template-columns:1fr; padding-top:110px; }
+    .widget { height:640px; max-height:none; }
+    .cards, .steps { grid-template-columns:1fr; }
+    .nav .links { display:none; }
+  }
+  @media (max-width:560px) {
+    .actions { grid-template-columns:1fr; }
+    .hero { min-height:0; } .hero-inner { gap:28px; padding-bottom:40px; }
+    .nav { gap:12px; } .nav .right a.opt { display:none; }
+    .brand small { display:none; }
+    .stack { max-width:88%; }
+    .w-head { flex-wrap:wrap; row-gap:10px; }
+    .w-head > div:nth-child(2) { flex:1; min-width:0; }
+    .as { margin-left:0; width:100%; flex-direction:row; align-items:center; justify-content:space-between; gap:10px; }
+    #lead { max-width:none; flex:1; }
+    .fab span { display:none; } .fab { padding:13px; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>Membership chat</h1>
-  <select id="lead"></select>
-  <button id="end" title="End this conversation; the next message starts a new one">End conversation</button>
-  <a id="trace" href="#" target="_blank">Trace</a>
-  <label class="toggle"><input type="checkbox" id="fail"> Simulate primary model failure</label>
-  <button id="ff" title="Move the clock forward 24 hours and run the follow-up worker">Fast-forward 24h</button>
-  <span id="clock" class="pill"></span>
-  <button id="reset" title="Drop all data and reseed the demo">Reset demo</button>
-  <button id="import" title="Import leads from a CSV (name, email/phone, consent columns). Template: /leads/import/template">Import CSV</button>
-  <input type="file" id="csv" accept=".csv,text/csv" hidden>
-  <span class="links"><a id="dash" href="#" target="_blank" hidden>Dashboard</a><a href="/docs" target="_blank">API</a><button id="aboutBtn" title="What this is and how to evaluate it">About</button></span>
+
+<header class="nav">
+  <a class="brand" href="#top"><span class="mark"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5v11M3.5 9v6M17.5 6.5v11M20.5 9v6M6.5 12h11"/></svg></span>Cult.fit <small>Support</small></a>
+  <nav class="links"><a href="#plans">Plans</a><a href="#how">How it works</a><a href="#top">Chat</a></nav>
+  <div class="right"><a id="dash" class="opt" href="#" target="_blank" hidden>Dashboard</a><a href="/docs" class="opt" target="_blank">API</a><button class="btn-ghost" id="aboutBtn" title="What this is and how to evaluate it">About this demo</button></div>
 </header>
+
+<section class="hero" id="top">
+  <svg class="hero-art" viewBox="0 0 1600 760" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <linearGradient id="g-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#090d12"/><stop offset=".55" stop-color="#151019"/><stop offset="1" stop-color="#2d130d"/></linearGradient>
+      <radialGradient id="g-glow" cx="52%" cy="46%" r="46%"><stop offset="0" stop-color="#ff5a36" stop-opacity=".5"/><stop offset=".5" stop-color="#ff5a36" stop-opacity=".1"/><stop offset="1" stop-color="#ff5a36" stop-opacity="0"/></radialGradient>
+      <linearGradient id="g-floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#141a22"/><stop offset="1" stop-color="#05070a"/></linearGradient>
+      <linearGradient id="g-beam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd9b8" stop-opacity=".26"/><stop offset="1" stop-color="#ffd9b8" stop-opacity="0"/></linearGradient>
+      <linearGradient id="g-steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a4452"/><stop offset=".5" stop-color="#1b222c"/><stop offset="1" stop-color="#10151c"/></linearGradient>
+      <radialGradient id="g-plate" cx="40%" cy="38%" r="70%"><stop offset="0" stop-color="#3b4655"/><stop offset="1" stop-color="#10151c"/></radialGradient>
+      <g id="db"><rect x="0" y="0" width="22" height="36" rx="7" fill="url(#g-steel)" stroke="#2a3340"/><rect x="22" y="14" width="22" height="8" fill="#232b36"/><rect x="44" y="0" width="22" height="36" rx="7" fill="url(#g-steel)" stroke="#2a3340"/><rect x="4" y="4" width="3" height="28" rx="1.5" fill="#ff5a36" opacity=".55"/><rect x="59" y="4" width="3" height="28" rx="1.5" fill="#ff5a36" opacity=".55"/></g>
+      <g id="kb"><path d="M-24 -26C-24 -70 24 -70 24 -26" fill="none" stroke="#202833" stroke-width="11" stroke-linecap="round"/><circle r="38" fill="url(#g-plate)" stroke="#2a3340" stroke-width="2"/><ellipse cx="-12" cy="-12" rx="9" ry="14" fill="#fff" opacity=".07" transform="rotate(30 -12 -12)"/></g>
+    </defs>
+    <rect width="1600" height="760" fill="url(#g-bg)"/>
+    <rect width="1600" height="760" fill="url(#g-glow)"/>
+    <g opacity=".05" fill="#fff"><rect x="150" y="0" width="3" height="560"/><rect x="450" y="0" width="3" height="560"/><rect x="750" y="0" width="3" height="560"/><rect x="1050" y="0" width="3" height="560"/><rect x="1350" y="0" width="3" height="560"/></g>
+    <g><polygon points="240,10 360,10 620,560 60,560" fill="url(#g-beam)"/><polygon points="740,10 860,10 1130,560 470,560" fill="url(#g-beam)"/><polygon points="1240,10 1360,10 1590,560 1010,560" fill="url(#g-beam)"/>
+      <rect x="236" y="0" width="128" height="12" rx="3" fill="#3a414c"/><rect x="736" y="0" width="128" height="12" rx="3" fill="#3a414c"/><rect x="1236" y="0" width="128" height="12" rx="3" fill="#3a414c"/></g>
+    <rect y="560" width="1600" height="200" fill="url(#g-floor)"/>
+    <g stroke="#fff" stroke-opacity=".05"><path d="M0 560H1600M0 600H1600M0 655H1600M0 725H1600"/><path d="M800 560L-400 760M800 560L-100 760M800 560L200 760M800 560L500 760M800 560L800 760M800 560L1100 760M800 560L1400 760M800 560L1700 760M800 560L2000 760"/></g>
+    <!-- power rack with loaded barbell, scaled to sit in the space between the text and the chat card -->
+    <g transform="translate(800 566) scale(.74) translate(-970 -566)">
+      <rect x="820" y="150" width="28" height="420" fill="url(#g-steel)" stroke="#29323e"/><rect x="1090" y="150" width="28" height="420" fill="url(#g-steel)" stroke="#29323e"/>
+      <rect x="800" y="150" width="338" height="24" rx="4" fill="url(#g-steel)" stroke="#29323e"/><rect x="790" y="214" width="358" height="10" rx="5" fill="#2c3643"/>
+      <g fill="#ff5a36" opacity=".85"><rect x="848" y="334" width="34" height="8" rx="2"/><rect x="1056" y="334" width="34" height="8" rx="2"/></g>
+      <g fill="#1b222c" stroke="#2a3340"><rect x="800" y="560" width="68" height="12" rx="3"/><rect x="1070" y="560" width="68" height="12" rx="3"/></g>
+      <rect x="640" y="326" width="660" height="11" rx="5" fill="#59636f"/><rect x="640" y="328" width="660" height="3" rx="1.5" fill="#8a95a3" opacity=".5"/>
+      <g stroke="#2e3947">
+        <rect x="690" y="262" width="18" height="140" rx="5" fill="url(#g-plate)"/><rect x="712" y="278" width="16" height="108" rx="5" fill="url(#g-plate)"/><rect x="732" y="296" width="14" height="72" rx="4" fill="url(#g-plate)"/>
+        <rect x="1232" y="262" width="18" height="140" rx="5" fill="url(#g-plate)"/><rect x="1212" y="278" width="16" height="108" rx="5" fill="url(#g-plate)"/><rect x="1194" y="296" width="14" height="72" rx="4" fill="url(#g-plate)"/>
+      </g>
+      <g fill="#ff5a36" opacity=".7"><rect x="696" y="262" width="3" height="140" rx="1.5"/><rect x="1241" y="262" width="3" height="140" rx="1.5"/></g>
+    </g>
+    <!-- weight bench -->
+    <g transform="translate(800 566) scale(.74) translate(-970 -566)"><rect x="880" y="500" width="170" height="26" rx="12" fill="#1b222c" stroke="#2a3340"/><rect x="940" y="526" width="14" height="40" fill="#222a35"/><rect x="990" y="526" width="14" height="40" fill="#222a35"/><rect x="920" y="562" width="120" height="8" rx="4" fill="#222a35"/></g>
+    <!-- dumbbell rack -->
+    <g><rect x="1210" y="470" width="360" height="12" rx="3" fill="#1d2430" stroke="#2a3340"/><rect x="1210" y="560" width="360" height="12" rx="3" fill="#1d2430" stroke="#2a3340"/>
+      <rect x="1222" y="482" width="10" height="88" fill="#1a212b"/><rect x="1546" y="482" width="10" height="88" fill="#1a212b"/><rect x="1385" y="482" width="10" height="88" fill="#1a212b"/>
+      <use href="#db" x="1236" y="434"/><use href="#db" x="1310" y="434"/><use href="#db" x="1404" y="434"/><use href="#db" x="1478" y="434"/>
+      <use href="#db" x="1236" y="524"/><use href="#db" x="1310" y="524"/><use href="#db" x="1404" y="524"/><use href="#db" x="1478" y="524"/></g>
+    <!-- kettlebells -->
+    <g><use href="#kb" x="120" y="640"/><use href="#kb" x="238" y="664" transform="translate(238 664) scale(.8) translate(-238 -664)"/><use href="#kb" x="330" y="650" transform="translate(330 650) scale(.62) translate(-330 -650)"/></g>
+    <!-- floor plates -->
+    <g><ellipse cx="560" cy="700" rx="70" ry="14" fill="#000" opacity=".4"/><rect x="494" y="650" width="132" height="22" rx="6" fill="url(#g-plate)" stroke="#2e3947"/><rect x="502" y="672" width="116" height="22" rx="6" fill="url(#g-plate)" stroke="#2e3947"/><rect x="512" y="628" width="96" height="22" rx="6" fill="url(#g-plate)" stroke="#2e3947"/></g>
+  </svg>
+
+  <div class="hero-inner">
+    <div>
+      <span class="eyebrow"><i></i> Membership support · online now</span>
+      <h1>Find the plan that fits <em>your goals</em></h1>
+      <p class="lede">Chat with a membership advisor any time of day. Compare plans, get exact prices, and book a free trial session in minutes.</p>
+      <div class="actions">
+        <button class="action" data-say="What is the difference between Elite and Pro?"><span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M12 20V4M20 20v-7"/></svg></span><div><b>Compare plans</b><span>Elite, Pro and Home</span></div></button>
+        <button class="action" data-say="I'd like to book a free trial session."><span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 11h18"/></svg></span><div><b>Book a free trial</b><span>Try before you pay</span></div></button>
+        <button class="action" data-say="How much do your plans cost?"><span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12M6 9h12M9 4c6 0 6 9-3 9l8 7"/></svg></span><div><b>Pricing</b><span>Exact, up-to-date prices</span></div></button>
+        <button class="action" data-say="Can I talk to a human?"><span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0116 0v2M4 14h3v5H4zM17 14h3v5h-3zM17 19c0 2-2 2-5 2"/></svg></span><div><b>Talk to our team</b><span>A person will follow up</span></div></button>
+      </div>
+      <div class="trust">
+        <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>Answers in seconds, 24/7</span>
+        <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>Free trial session</span>
+        <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>Reply STOP anytime</span>
+      </div>
+    </div>
+
+    <aside class="widget" aria-label="Chat with a membership advisor">
+      <div class="w-head">
+        <div class="avatar"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0116 0v2M4 14h3v5H4zM17 14h3v5h-3zM17 19c0 2-2 2-5 2"/></svg></div>
+        <div><h2>Membership advisor</h2><p>Virtual assistant · replies in seconds</p></div>
+        <div class="as"><label for="lead">Chatting as</label><select id="lead" aria-label="Choose which customer you are chatting as"></select></div>
+      </div>
+      <div id="log" role="log" aria-live="polite"></div>
+      <div class="quick" id="quick"></div>
+      <form class="send" id="send">
+        <input type="text" id="text" placeholder="Ask about plans, prices or a free trial…" autocomplete="off" aria-label="Your message">
+        <button aria-label="Send message"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+      </form>
+      <div class="fine">You're chatting with a virtual assistant. Prices come straight from our catalogue.</div>
+    </aside>
+  </div>
+</section>
+
+<section class="band" id="plans">
+  <svg class="band-art" viewBox="0 0 1600 520" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs><linearGradient id="b-bg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#141a22"/><stop offset="1" stop-color="#1c1217"/></linearGradient>
+    <radialGradient id="b-p" cx="40%" cy="38%" r="70%"><stop offset="0" stop-color="#2d3745"/><stop offset="1" stop-color="#0e1318"/></radialGradient></defs>
+    <rect width="1600" height="520" fill="url(#b-bg)"/>
+    <g opacity=".55"><rect x="-20" y="430" width="1640" height="14" rx="7" fill="#303a47"/>
+      <g stroke="#2a3340" fill="url(#b-p)"><rect x="40" y="330" width="26" height="214" rx="8"/><rect x="72" y="352" width="22" height="170" rx="7"/><rect x="100" y="376" width="18" height="122" rx="6"/>
+      <rect x="1534" y="330" width="26" height="214" rx="8"/><rect x="1506" y="352" width="22" height="170" rx="7"/><rect x="1482" y="376" width="18" height="122" rx="6"/></g></g>
+    <g fill="none" stroke="#ff5a36" stroke-opacity=".12" stroke-width="2"><circle cx="1180" cy="120" r="70"/><circle cx="1180" cy="120" r="108"/><circle cx="1180" cy="120" r="150"/></g>
+    <g fill="none" stroke="#fff" stroke-opacity=".05" stroke-width="2"><path d="M0 60H1600M0 120H1600"/></g>
+  </svg>
+  <div class="wrap">
+    <h2>Pick the membership that matches how you train</h2>
+    <p class="sub">Not sure which one? Ask the advisor. It asks about your goal and budget, then recommends one plan with exact prices.</p>
+    <div class="cards">
+      <div class="plan best"><span class="tag">Most popular</span><h3>Elite</h3><p>All gyms and all group classes.</p>
+        <ul><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>Every gym in your city</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>Unlimited group classes</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>Pause up to 15 days per 6 months</li></ul>
+        <button data-say="Tell me about the Elite plan and its price.">Ask about Elite</button></div>
+      <div class="plan"><h3>Pro</h3><p>Gym floor access for people who know their routine.</p>
+        <ul><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>All Cult gyms in your city</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>A few classes a month</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>Free PT assessment</li></ul>
+        <button data-say="Tell me about the Pro plan and its price.">Ask about Pro</button></div>
+      <div class="plan"><h3>Home</h3><p>Online workouts for busy schedules and travel.</p>
+        <ul><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>Live classes every day</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>On-demand workout library</li><li><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>No travel to a centre</li></ul>
+        <button data-say="Tell me about the Home plan and its price.">Ask about Home</button></div>
+    </div>
+  </div>
+</section>
+
+<section class="light" id="how">
+  <div class="wrap">
+    <h2>From first question to first workout</h2>
+    <p class="sub">The advisor handles the questions every new member asks, so you can start sooner.</p>
+    <div class="steps">
+      <div class="step"><h3>Tell us your goal</h3><p>Weight loss, strength, stamina or just staying active. Plus your budget and the times you can train.</p></div>
+      <div class="step"><h3>Get a plan that fits</h3><p>One recommendation with the exact price, and honest answers about discounts, pausing and refunds.</p></div>
+      <div class="step"><h3>Try it free</h3><p>Book a free trial session, or get a secure payment link when you're ready to join.</p></div>
+    </div>
+  </div>
+</section>
+
+<footer class="foot"><div class="wrap"><span>Illustrative business and prices. All customers are synthetic; nothing is sent to a real person.</span><span><a href="/docs" target="_blank">API docs</a></span></div></footer>
+
+<button class="fab" id="fab" aria-haspopup="dialog" title="Demo console: customers, time travel, reset, import"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></svg><span>Demo console</span></button>
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-label="Demo console">
+  <div class="d-head"><div><h2>Demo console</h2><p>What a sales team sees behind the chat</p></div><button class="x" id="close" aria-label="Close">×</button></div>
+  <div class="tabs" role="tablist"><button role="tab" aria-selected="true" id="tab-ctl">Controls</button><button role="tab" aria-selected="false" id="tab-lead">Lead &amp; activity</button></div>
+  <div class="d-body">
+    <div id="pane-ctl">
+      <div class="group"><h3>This conversation</h3>
+        <div class="ctl"><button id="end" title="End this conversation; the next message starts a new one">End conversation</button><a class="b" id="trace" href="#" target="_blank">Trace</a></div>
+        <p class="hint">End conversation writes the summary and schedules the first follow-up. Trace shows every message, tool call and model call.</p>
+        <label class="sw"><input type="checkbox" id="fail"> Simulate primary model failure</label>
+        <label class="sw"><input type="checkbox" id="details" checked> Show agent details under replies</label></div>
+      <div class="group"><h3>Time</h3>
+        <div class="ctl"><button id="ff" title="Move the clock forward 24 hours and run the follow-up worker">Fast-forward 24h</button><span id="clock" class="pill"></span></div>
+        <p class="hint">Follow-ups are 1, 3 and 7 days apart. Fast-forward runs the worker as if a day had passed.</p></div>
+      <div class="group"><h3>Data</h3>
+        <div class="ctl"><button id="import" title="Import leads from a CSV (name, email/phone, consent columns). Template: /leads/import/template">Import CSV</button><a class="b" href="/leads/import/template" target="_blank">CSV template</a><button class="danger" id="reset" title="Drop all data and reseed the demo">Reset demo</button></div>
+        <input type="file" id="csv" accept=".csv,text/csv" hidden></div>
+    </div>
+    <div id="pane-lead" hidden><div id="profile"></div></div>
+  </div>
+</aside>
 <dialog id="about"><div class="about" id="aboutBody"></div></dialog>
-<main>
-  <aside id="profile"></aside>
-  <section class="chat">
-    <div id="log"><p class="empty">Pick a lead and say hi as the customer.</p></div>
-    <form class="send" id="send">
-      <input type="text" id="text" placeholder="Type as the customer…" autocomplete="off">
-      <button class="primary">Send</button>
-    </form>
-  </section>
-</main>
+
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const linkify = (s) => esc(s).replace(/(https?:\/\/[^\s)]+)/g, '<a href="$1" target="_blank">$1</a>');
+const ICON_HEADSET = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14v-2a8 8 0 0116 0v2M4 14h3v5H4zM17 14h3v5h-3zM17 19c0 2-2 2-5 2"/></svg>';
+const CHECK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#12b76a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>';
+const PAY_URL = /(https?:\/\/[^\s)]+\/pay\/[A-Za-z0-9_-]+)/;
 let convId = null;
+let busy = false;
 
 async function api(path, opts = {}) {
   const r = await fetch(path, { headers: {"Content-Type": "application/json"}, ...opts });
@@ -87,33 +369,92 @@ async function api(path, opts = {}) {
   return r.json();
 }
 
-function bubble(role, text) {
-  const d = document.createElement("div");
-  d.className = "msg " + role;
-  d.innerHTML = role === "assistant" ? linkify(text) : esc(text);
-  $("log").appendChild(d);
-  $("log").scrollTop = $("log").scrollHeight;
+const hhmm = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const initials = (name) => (name || "?").split(/\s+/).map(w => w[0]).slice(0, 2).join("").toUpperCase();
+const currentLeadName = () => ($("lead").selectedOptions[0]?.dataset.name) || "You";
+
+/* Agent text: escape, bold, links; a payment link becomes a short label (its card follows the bubble). */
+function formatReply(text) {
+  let t = esc(text).replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
+  t = t.replace(/(https?:\/\/[^\s)<]+)/g, (u) => PAY_URL.test(u)
+    ? `<a href="${u}" target="_blank" rel="noopener">payment page ↗</a>`
+    : `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
+  return t;
 }
 
-function meta(text, warn) {
+function scrollDown() { const l = $("log"); l.scrollTop = l.scrollHeight; }
+function clearEmpty() { $("log").querySelector(".welcome")?.remove(); }
+
+function row(role, text, { time = true, extra = [] } = {}) {
+  clearEmpty();
+  const r = document.createElement("div");
+  r.className = "row " + role;
+  const avatar = role === "assistant" ? ICON_HEADSET : esc(initials(currentLeadName()));
+  const url = role === "assistant" ? (text.match(PAY_URL) || [])[1] : null;
+  r.innerHTML = `<div class="sm">${avatar}</div><div class="stack"><div class="bubble">${role === "assistant" ? formatReply(text) : esc(text)}</div>
+    ${url ? `<div class="card-pay"><h4>Your membership is ready</h4><p>Review the details and complete payment on our secure page.</p><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Pay securely</a></div>` : ""}
+    ${extra.join("")}${time ? `<div class="ts">${hhmm()}</div>` : ""}</div>`;
+  $("log").appendChild(r);
+  scrollDown();
+  return r;
+}
+
+function notice(text, warn) {
   const d = document.createElement("div");
-  d.className = "meta" + (warn ? " warn" : "");
+  d.className = "notice" + (warn ? " warn" : "");
   d.textContent = text;
   $("log").appendChild(d);
+  scrollDown();
+}
+
+function chips(r) {
+  const out = [];
+  if (r.model) out.push(`<span class="chip model">${esc(r.model)}${r.used_fallback ? " · fallback" : ""}</span><span class="chip">prompt ${esc(r.prompt_version || "")}</span>`);
+  else out.push('<span class="chip">no model call</span>');
+  for (const t of r.tools || []) out.push(`<span class="chip tool">${esc(t)}</span>`);
+  for (const e of r.events || []) out.push(`<span class="chip ${/^escalated|^price check/.test(e) ? "warn" : ""}">${esc(e)}</span>`);
+  out.push(`<span class="chip ok">${esc(r.lead_status)} · score ${esc(r.score)}</span>`);
+  return `<div class="details">${out.join("")}</div>`;
+}
+
+function trialCards(events) {
+  return (events || []).filter(e => e.startsWith("trial booked:")).map(e =>
+    `<div class="card-trial"><h4>${CHECK} Free trial confirmed</h4><p>${esc(e.replace("trial booked:", "").trim())}</p></div>`);
+}
+
+function showTyping() {
+  clearEmpty();
+  const t = document.createElement("div");
+  t.className = "row assistant typing"; t.id = "typing";
+  t.innerHTML = `<div class="sm">${ICON_HEADSET}</div><div class="stack"><div class="bubble"><i></i><i></i><i></i></div></div>`;
+  $("log").appendChild(t); scrollDown();
+}
+const hideTyping = () => $("typing")?.remove();
+
+function welcome(text) {
+  $("log").innerHTML = `<div class="welcome"><div class="big">${ICON_HEADSET.replace('width="22" height="22"', 'width="30" height="30"')}</div><h3>${esc(text || "Hi! How can I help?")}</h3><p>Ask about plans, prices or a free trial. I'm a virtual assistant, and a person can follow up whenever you ask.</p></div>`;
+  quickReplies(true);
+}
+
+const QUICK = ["What plans do you have?", "I'd like a free trial", "Can I get a discount?", "I'm not sure where to start"];
+function quickReplies(show) {
+  $("quick").innerHTML = show ? QUICK.map(q => `<button type="button" data-say="${esc(q)}">${esc(q)}</button>`).join("") : "";
 }
 
 async function trialOutcome(id, status) {
   try {
     const r = await api(`/trials/${id}/outcome`, { method: "POST", body: JSON.stringify({ status }) });
-    meta(`trial ${id} marked ${status}` + (r.followup_reason ? ` · follow-up "${r.followup_reason}" lined up` : ""));
+    notice(`trial ${id} marked ${status}` + (r.followup_reason ? ` · follow-up "${r.followup_reason}" lined up` : ""));
     await loadLead();
-  } catch (e) { meta("trial update failed: " + e.message, true); }
+  } catch (e) { notice("trial update failed: " + e.message, true); }
   return false;
 }
 
+function leadLabel(l) { return `#${l.id} ${l.name} · ${l.segment ?? "-"} · ${l.status}`; }
+
 async function loadLeads() {
   const leads = await api("/leads");
-  $("lead").innerHTML = leads.map(l => `<option value="${l.id}">#${l.id} ${esc(l.name)} · ${l.segment ?? "-"} · ${l.status}</option>`).join("");
+  $("lead").innerHTML = leads.map(l => `<option value="${l.id}" data-name="${esc(l.name)}">${esc(leadLabel(l))}</option>`).join("");
   await loadLead();
 }
 
@@ -151,41 +492,59 @@ async function loadLead() {
   convId = open ? open.id : null;
   $("trace").href = convId ? `/conversations/${convId}/trace` : "#";
   $("log").innerHTML = "";
-  if (open) for (const m of open.messages) if (m.role === "user" || m.role === "assistant") bubble(m.role, m.content);
-  if (!open || !open.messages.length) $("log").innerHTML = '<p class="empty">No open conversation. Say hi as the customer.</p>';
+  const msgs = open ? open.messages.filter(m => m.role === "user" || m.role === "assistant") : [];
+  if (!msgs.length) {
+    welcome(`Hi ${lead.name.split(" ")[0]}, how can I help?`);
+    return;
+  }
+  quickReplies(false);
+  $("log").insertAdjacentHTML("beforeend", '<div class="day">Earlier today</div>');
+  for (const m of msgs) row(m.role, m.content, { time: false });
 }
 
-$("send").onsubmit = async (e) => {
-  e.preventDefault();
-  const text = $("text").value.trim();
-  if (!text) return;
+async function sendMessage(text) {
+  text = (text || "").trim();
+  if (!text || busy) return;
+  busy = true; $("send").querySelector("button").disabled = true;
   $("text").value = "";
-  $("log").querySelector(".empty")?.remove();
-  bubble("user", text);
+  quickReplies(false);
+  row("user", text);
+  showTyping();
   try {
     const r = await api("/chat", { method: "POST", body: JSON.stringify({ lead_id: +$("lead").value, message: text }) });
-    bubble("assistant", r.reply);
-    const bits = [r.model ? `model: ${r.model}${r.used_fallback ? " (fallback)" : ""} · prompt ${r.prompt_version}` : "no model call"];
-    if (r.tools.length) bits.push("tools: " + r.tools.join(", "));
-    if (r.events.length) bits.push(r.events.join(" · "));
-    bits.push(`status: ${r.lead_status} · score ${r.score}`);
-    meta(bits.join("  |  "), r.used_fallback || r.events.some(e => e.startsWith("escalated") || e.startsWith("price check")));
+    hideTyping();
+    row("assistant", r.reply, { extra: [...trialCards(r.events), chips(r)] });
+    if ((r.events || []).some(e => e.startsWith("escalated"))) notice("A member of our team has been notified and will follow up.");
     convId = r.conversation_id;
     $("trace").href = `/conversations/${convId}/trace`;
     const lead = await api("/leads/" + $("lead").value);
     renderProfile(lead);
     const opt = $("lead").selectedOptions[0];
-    opt.textContent = `#${lead.id} ${lead.name} · ${lead.segment ?? "-"} · ${lead.status}`;
+    opt.textContent = leadLabel(lead);
   } catch (err) {
-    meta("Error: " + err.message, true);
+    hideTyping();
+    const m = String(err.message || err);
+    notice(/too many messages/i.test(m) ? "You're sending messages quickly. Please wait a few seconds." : "Sorry, that didn't go through: " + m.slice(0, 160), true);
+  } finally {
+    busy = false; $("send").querySelector("button").disabled = false; $("text").focus({ preventScroll: true });
   }
-};
+}
+
+$("send").onsubmit = (e) => { e.preventDefault(); sendMessage($("text").value); };
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-say]");
+  if (!b) return;
+  e.preventDefault();
+  document.getElementById("top").scrollIntoView({ behavior: "smooth" });
+  sendMessage(b.dataset.say);
+});
 
 $("lead").onchange = loadLead;
 $("end").onclick = async () => {
   const r = await api(`/chat/${$("lead").value}/end`, { method: "POST" });
   await loadLead();
-  if (r.ended_conversation_id) meta(`Conversation ${r.ended_conversation_id} ended → ${r.disposition}${r.followup_due ? " · follow-up due " + new Date(r.followup_due).toLocaleString() : ""}`);
+  if (r.ended_conversation_id) notice(`Conversation ${r.ended_conversation_id} ended → ${r.disposition}${r.followup_due ? " · follow-up due " + new Date(r.followup_due).toLocaleString() : ""}`);
+  closeConsole();
 };
 async function showClock() {
   const c = await api("/admin/clock");
@@ -196,14 +555,15 @@ $("ff").onclick = async () => {
   try {
     const r = await api("/admin/fast-forward", { method: "POST", body: JSON.stringify({ hours: 24 }) });
     await loadLead();
-    meta(`Fast-forwarded to +${Math.round(r.clock_offset_hours)}h. ` + (r.log.length ? r.log.join(" | ") : "Nothing was due."));
+    notice(`Fast-forwarded to +${Math.round(r.clock_offset_hours)}h. ` + (r.log.length ? r.log.join(" | ") : "Nothing was due."));
+    closeConsole();
   } finally { $("ff").disabled = false; showClock(); }
 };
 $("reset").onclick = async () => {
   if (!confirm("Drop all data and reseed the demo?")) return;
   await api("/admin/reset", { method: "POST" });
   $("fail").checked = false;
-  await loadLeads(); showClock();
+  await loadLeads(); showClock(); closeConsole();
 };
 $("import").onclick = () => $("csv").click();
 $("csv").onchange = async () => {
@@ -213,32 +573,52 @@ $("csv").onchange = async () => {
   try {
     const r = await api("/leads/import", { method: "POST", headers: { "Content-Type": "text/csv" }, body: await f.text() });
     const problems = [...r.rejected.map(x => `row ${x.row}: ${x.error}`), ...r.duplicates.map(x => `row ${x.row}: duplicate of lead #${x.matches_lead_id}`)];
-    meta(`Imported ${r.imported} of ${r.total_rows} leads from ${f.name}` + (problems.length ? ` · skipped ${problems.length}: ` + problems.join("; ") : ""), problems.length > 0);
+    notice(`Imported ${r.imported} of ${r.total_rows} leads from ${f.name}` + (problems.length ? ` · skipped ${problems.length}: ` + problems.join("; ") : ""), problems.length > 0);
     const current = $("lead").value;
     await loadLeads();
     if (r.lead_ids.length) { $("lead").value = r.lead_ids[0]; await loadLead(); } else { $("lead").value = current; }
+    closeConsole();
   } catch (err) {
-    meta("Import failed: " + err.message, true);
+    notice("Import failed: " + err.message, true);
   }
 };
+
+/* ---------- demo console drawer ---------- */
+function openConsole() { document.body.classList.add("console-open"); }
+function closeConsole() { document.body.classList.remove("console-open"); }
+$("fab").onclick = openConsole;
+$("close").onclick = closeConsole;
+$("scrim").onclick = closeConsole;
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeConsole(); });
+function tab(which) {
+  $("pane-ctl").hidden = which !== "ctl"; $("pane-lead").hidden = which !== "lead";
+  $("tab-ctl").setAttribute("aria-selected", which === "ctl"); $("tab-lead").setAttribute("aria-selected", which === "lead");
+}
+$("tab-ctl").onclick = () => tab("ctl"); $("tab-lead").onclick = () => tab("lead");
+$("details").checked = localStorage.getItem("showDetails") !== "0";
+document.body.classList.toggle("hide-details", !$("details").checked);
+$("details").onchange = () => { localStorage.setItem("showDetails", $("details").checked ? "1" : "0"); document.body.classList.toggle("hide-details", !$("details").checked); };
+
+/* ---------- about panel ---------- */
 async function showAbout(auto) {
   const a = await api("/about");
   const L = a.links;
   const link = (k, text) => L[k] ? `<a href="${esc(L[k])}" target="_blank">${text}</a>` : "";
   $("aboutBody").innerHTML = `
-    <h2>${esc(a.name)}</h2><p><b>${esc(a.tagline)}</b></p>
+    <div class="top"><h2>${esc(a.name)}</h2><p>${esc(a.tagline)}</p></div>
+    <div class="main">
     <p>${esc(a.summary)}</p><p>${esc(a.built_for)}</p><p><i>${esc(a.data_note)}</i></p>
     <h3>How to evaluate it</h3><ol>${a.how_to_evaluate.map(x => `<li>${esc(x)}</li>`).join("")}</ol>
     <h3>The seven scenarios the assignment asks for</h3>
     <table>${a.scenarios.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.try)}</td></tr>`).join("")}</table>
     <div class="foot"><span>${link("dashboard", "Dashboard")}${link("api_docs", "API docs")}${link("repository", "Source")}${link("demo_runbook", "Demo runbook")}${link("evaluation", "Evaluation")}${link("models", "Models")}</span>
     <span>chat <code>${esc(a.models.chat)}</code> → ${a.models.fallbacks.map(m => `<code>${esc(m)}</code>`).join(" → ")} · prompt ${esc(a.prompt_version)}${a.commit ? " · " + esc(a.commit) : ""}</span></div>
-    <p style="text-align:right;margin:14px 0 0"><button class="primary" onclick="document.getElementById('about').close()">${auto ? "Start chatting" : "Close"}</button></p>`;
+    <p class="go"><button class="btn" onclick="document.getElementById('about').close()">${auto ? "Start chatting" : "Close"}</button></p></div>`;
   if (L.dashboard) { $("dash").href = L.dashboard; $("dash").hidden = false; }
   $("about").showModal();
 }
 $("aboutBtn").onclick = () => showAbout(false);
-api("/about").then(a => { if (a.links.dashboard) { $("dash").href = a.links.dashboard; $("dash").hidden = false; } });
+api("/about").then(a => { if (a.links.dashboard) { $("dash").href = a.links.dashboard; $("dash").hidden = false; } }).catch(() => {});
 if (!localStorage.getItem("aboutSeen")) { localStorage.setItem("aboutSeen", "1"); showAbout(true).catch(() => {}); }
 showClock();
 $("fail").onchange = () => api("/admin/failure", { method: "POST", body: JSON.stringify({ primary_down: $("fail").checked }) });

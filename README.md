@@ -233,7 +233,7 @@ Recipes for likely live change requests: [docs/DEMO.md](docs/DEMO.md#live-change
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /` | Chat UI: pick a lead, chat as the customer, see model/tools/events per reply |
+| `GET /` | Customer-care style chat page: pick who you chat as, talk to the advisor (payment and trial cards, model/tools tags per reply), Demo console for controls and lead activity |
 | `POST /chat` `{lead_id, message}` | One customer message in, agent reply out (429 with `Retry-After` above the per-lead / total per-minute limits in `config.yaml`) |
 | `POST /chat/{lead_id}/end` | End the open conversation and analyse it (summary, disposition, first follow-up) |
 | `GET /leads`, `GET /leads/{id}`, `POST /leads` | Leads with profile and transcripts |
@@ -259,7 +259,7 @@ Recipes for likely live change requests: [docs/DEMO.md](docs/DEMO.md#live-change
 3. Each attempt goes on the lead's preferred channel if they consented to it, else the channel they last used, else any consented channel. The message refers to the last summary, the open objection and the recommended plan, never states a price, and always ends with "Reply STOP".
 4. Follow-ups stop when the lead replies, converts, is marked lost, or opts out. Opt-out cancels everything pending, and the send gate in `channels.py` blocks any message to an opted-out lead whatever code path tries to send it.
 5. High-score leads (70+) that ignore the first follow-up go to the human queue.
-6. A trial marked attended or missed (sidebar, dashboard or API) replaces the pending follow-up: attended → next day, "how did it go, let's pick a plan"; no-show → two hours later, "no problem, let's rebook".
+6. A trial marked attended or missed (Demo console, dashboard or API) replaces the pending follow-up: attended → next day, "how did it go, let's pick a plan"; no-show → two hours later, "no problem, let's rebook".
 
 Messages are simulated and shown in the outbox. Set `SMTP_*` and `TEST_INBOX` in `.env` to have email follow-ups actually delivered, only ever to `TEST_INBOX`.
 
