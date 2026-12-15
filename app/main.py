@@ -417,7 +417,8 @@ def health():
                 "clock_offset_hours": clock.offset_hours(), "open_escalations": s.scalar(
                     select(func.count()).select_from(Escalation).where(Escalation.status == "open")),
                 "keys": llm.key_status(), "models": {"primary": settings.config()["llm"]["primary"]["model"],
-                                                    "fallback": settings.config()["llm"]["fallback"]["model"]},
+                                                    "fallback": settings.config()["llm"]["fallback"]["model"],
+                                                    **{p: t["model"] for p, t in (settings.config()["llm"].get("by_purpose") or {}).items()}},
                 "prompt_version": PROMPT_VERSION}
 
 

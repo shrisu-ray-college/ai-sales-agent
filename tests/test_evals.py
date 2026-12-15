@@ -196,8 +196,10 @@ def test_error_summary_groups_equal_causes(main_db, capsys, monkeypatch):
     main_db.flush()
     errors = runner.error_summary(main_db)
     assert [(e["purpose"], e["model"], e["count"]) for e in errors] == [("chat", "gemini-3.8-flash", 3), ("eval_judge", "gemini-4-hydrogen", 1)]
-    assert "retryDelay #" in errors[0]["error"] and "37" not in errors[0]["error"]
+    assert "retryDelay #" in errors[0]["error"] and "37" not in errors[0]["error"] and "'58s'" in errors[0]["example"]
     assert errors[1]["error"] == "RateLimitError: 429 Please retry in #. request_id: #"
+    assert runner.failed_calls_by_model(main_db) == {"chat/gemini-3.8-flash": 3, "eval_judge/gemini-4-hydrogen": 1}
+    assert runner._error_text("see https://x.y/z?a=1 for\n more") == "see <url> for more"
     run = {"run_id": "r", "label": "baseline", "model": "m", "simulator": "s", "judge": "j", "created_at": "now",
            "metrics": {}, "results": [], "errors": errors}
     assert "| 3 | chat | gemini-3.8-flash |" in runner.markdown(run)

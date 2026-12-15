@@ -196,6 +196,30 @@ def test_router_switches_at_once_when_the_wait_is_long(s, monkeypatch):
     assert all(n < 5 for n in slept)                 # only the normal backoff, never the hour
 
 
+def test_side_jobs_go_to_the_model_configured_for_their_purpose(s, monkeypatch):
+    """Slot extraction and the analysis run on llm.by_purpose's lite model, even for an eval router whose primary is
+    the model under test; chat stays on the primary; the fallback covers both."""
+    cfg = llm.settings.config()["llm"]
+    assert cfg["by_purpose"]["slots"]["model"] == cfg["by_purpose"]["analyzer"]["model"] != cfg["primary"]["model"]
+    calls = []
+
+    def fake_call(self, session, target, messages, purpose, *a):
+        calls.append((purpose, target["model"]))
+        if purpose == "analyzer" and target["model"] != "fb":
+            raise RuntimeError("boom")
+        return llm.LLMResult(content="{}", model=target["model"])
+
+    monkeypatch.setattr(llm.Router, "_call", fake_call)
+    monkeypatch.setattr(llm.time, "sleep", lambda n: None)
+    router = llm.Router(primary={"provider": "groq", "model": "under-test"}, fallback={"provider": "gemini", "model": "fb"})
+    lite = cfg["by_purpose"]["slots"]["model"]
+    assert router.target_for("slots")["model"] == lite and router.target_for("chat")["model"] == "under-test"
+    assert llm.Router().target_for("report")["model"] == cfg["primary"]["model"]
+    for purpose in ("chat", "slots", "analyzer"):
+        router.chat(s, [{"role": "user", "content": "hi"}], purpose=purpose)
+    assert calls == [("chat", "under-test"), ("slots", lite)] + [("analyzer", lite)] * (1 + cfg["max_retries"]) + [("analyzer", "fb")]
+
+
 def test_retry_after_parsing():
     assert llm._retry_after(_RateLimited(retry_after="12")) == 12.0
     assert llm._retry_after(_RateLimited(body="{'error': {'details': [{'retryDelay': '42.5s'}]}}")) == 42.5

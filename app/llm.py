@@ -89,7 +89,8 @@ def key_status() -> dict:
     """Which configured providers have a key (for /health and the pre-flight check)."""
     cfg = settings.config()
     names = {cfg["llm"]["primary"]["provider"], cfg["llm"]["fallback"]["provider"], cfg["embeddings"]["provider"],
-             cfg["evals"]["simulator"]["provider"], cfg["evals"]["judge"]["provider"]}
+             cfg["evals"]["simulator"]["provider"], cfg["evals"]["judge"]["provider"],
+             *(t["provider"] for t in (cfg["llm"].get("by_purpose") or {}).values())}
     return {n: bool(_api_key(n)) for n in sorted(names)}
 
 
@@ -103,12 +104,18 @@ class Router:
         """By default the models come from config.yaml; evals pass explicit ones."""
         self.primary, self.fallback = primary, fallback
 
+    def target_for(self, purpose: str, cfg: dict | None = None) -> dict:
+        """The model a call goes to first: config.yaml llm.by_purpose[purpose] when set (structured side jobs on
+        a smaller model with its own quota), else this router's primary (the model under test, in an eval)."""
+        cfg = cfg or settings.config()["llm"]
+        return (cfg.get("by_purpose") or {}).get(purpose) or self.primary or cfg["primary"]
+
     def chat(self, session: Session, messages: list[dict], *, purpose: str,
              conversation_id: int | None = None, tools: list[dict] | None = None,
              json_mode: bool = False, tool_choice: str | None = None,
              prompt_version: str | None = None) -> LLMResult:
         cfg = settings.config()["llm"]
-        targets = [("primary", self.primary or cfg["primary"], 1 + cfg["max_retries"]),
+        targets = [("primary", self.target_for(purpose, cfg), 1 + cfg["max_retries"]),
                    ("fallback", self.fallback or cfg["fallback"], 1)]
         # Free tiers rate-limit per minute: a short Retry-After is waited out (a few times per call) instead of
         # giving the turn to the fallback. A long one (daily quota) falls through at once.
@@ -195,6 +202,7 @@ def main() -> None:
     """`python -m app.llm`: show the configured models and which keys are present; exit 1 if the primary has none."""
     cfg = settings.config()
     jobs = [("primary", cfg["llm"]["primary"]), ("fallback", cfg["llm"]["fallback"]), ("embeddings", cfg["embeddings"]),
+            *((f"{purpose} calls", t) for purpose, t in (cfg["llm"].get("by_purpose") or {}).items()),
             ("eval simulator", cfg["evals"]["simulator"]), ("eval judge", cfg["evals"]["judge"])]
     missing = []
     for job, target in jobs:
