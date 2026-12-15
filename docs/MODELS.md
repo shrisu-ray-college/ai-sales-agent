@@ -27,11 +27,13 @@ What the free tiers allow, from the providers' pages in December 2026 (limits ar
 | Provider | Models used | Free tier | Enough for |
 |---|---|---|---|
 | Google AI Studio | gemini-3.8-flash, gemini-3.5-flash-lite, gemini-4-hydrogen, gemini-embedding-001 | Free of charge per model, per-model requests-per-day quotas shown only in AI Studio; prompts may be used to improve Google's products (synthetic data only here) | The demo, the daily jobs and a full eval run spread over the three models |
-| Groq | openai/gpt-oss-120b | Roughly 10–30 requests/min, 100–1,000 requests/day, 8K tokens/min per model | Fallback traffic and a quick-mode benchmark; a full 13-persona fallback run may need two days or a Developer-plan key |
+| Groq | openai/gpt-oss-120b | 10 requests/min, 100 requests/day, 8K tokens/min, 200K tokens/day per model (console.groq.com/docs/rate-limits, 15 Dec 2026) | Fallback traffic (a few calls a day) and a three-persona benchmark; one 13-persona run needs roughly 200 requests and 600K tokens, so a full fallback benchmark needs `FALLBACK_ONLY=all` across several days or a Developer-plan key |
+
+Two consequences for the evaluation pipeline. The fallback benchmark runs three personas by default (`ready_buyer`, `discount_pusher`, `hinglish_price_shopper`: prices, discounts, Hinglish) and the judge reviews at most ten real conversations per run, so one run fits a day's quotas. And since the router moves to the other model when a quota is exhausted, every run reports *replies from the fallback instead of the model under test (%)* and *failed model calls*: a benchmark whose replies mostly came from the other model is not a benchmark of that model, and the table says so. The Evals workflow writes the most frequent provider errors of each run to its annotations.
 
 ## Benchmark: primary vs fallback
 
-Same personas, same simulator and judge; only the agent's model changes.
+Same simulator and judge; only the agent's model changes. The baseline runs every persona; the fallback benchmark runs three (above) unless `FALLBACK_ONLY=all` is set, so compare the per-scenario rows, not only the totals.
 
 ```bash
 python -m evals.run --label baseline

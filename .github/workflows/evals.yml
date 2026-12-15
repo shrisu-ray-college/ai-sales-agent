@@ -26,6 +26,10 @@ concurrency: evals
 permissions:
   contents: write
 
+defaults:
+  run:
+    shell: bash          # -eo pipefail: a step that pipes through tee still fails when the command fails
+
 jobs:
   evals:
     runs-on: ubuntu-latest

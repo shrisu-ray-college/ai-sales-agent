@@ -11,6 +11,7 @@ Idempotent: results sit between markers inside their section, so a re-run replac
 """
 import argparse
 import json
+import os
 import re
 import shutil
 import sqlite3
@@ -131,7 +132,12 @@ def main() -> None:
     ap.add_argument("--label", default="", help="labelled rerun to put under Before / after")
     ap.add_argument("--root", default=str(Path(__file__).resolve().parents[1]), help=argparse.SUPPRESS)
     args = ap.parse_args()
-    print("Published:\n  " + "\n  ".join(publish(Path(args.root), args.label)))
+    try:
+        print("Published:\n  " + "\n  ".join(publish(Path(args.root), args.label)))
+    except SystemExit as exc:
+        if os.getenv("GITHUB_ACTIONS") and exc.code not in (0, None):
+            print(f"::error title=Nothing published::{exc}")
+        raise
 
 
 if __name__ == "__main__":

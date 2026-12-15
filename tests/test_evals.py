@@ -182,3 +182,48 @@ def test_compare_reads_a_published_run_when_the_database_lacks_it(scripted, main
     assert "| baseline (" in table and "| after-fix (" in table and "| ready_buyer | pass | pass |" in table
     with pytest.raises(SystemExit, match="no eval run 'nope'"):
         compare.load_run(main_db, "nope")
+
+
+def test_error_summary_groups_equal_causes(main_db, capsys, monkeypatch):
+    """Failed calls are grouped by cause (retry delays and request ids removed) and surfaced as annotations."""
+    gemini_429 = ("RateLimitError: Error code: 429 - {'error': {'message': 'You exceeded your current quota', "
+                  "'details': [{'retryDelay': '%ss'}]}}")
+    for delay in ("37", "12.5", "58"):
+        main_db.add(LLMCall(purpose="chat", model="gemini-3.8-flash", ok=False, error=gemini_429 % delay))
+    main_db.add(LLMCall(purpose="eval_judge", model="gemini-4-hydrogen", ok=False,
+                        error="RateLimitError: 429 Please retry in 2m3.4s. request_id: req_abc123"))
+    main_db.add(LLMCall(purpose="chat", model="gemini-3.8-flash", ok=True))
+    main_db.flush()
+    errors = runner.error_summary(main_db)
+    assert [(e["purpose"], e["model"], e["count"]) for e in errors] == [("chat", "gemini-3.8-flash", 3), ("eval_judge", "gemini-4-hydrogen", 1)]
+    assert "retryDelay #" in errors[0]["error"] and "37" not in errors[0]["error"]
+    assert errors[1]["error"] == "RateLimitError: 429 Please retry in #. request_id: #"
+    run = {"run_id": "r", "label": "baseline", "model": "m", "simulator": "s", "judge": "j", "created_at": "now",
+           "metrics": {}, "results": [], "errors": errors}
+    assert "| 3 | chat | gemini-3.8-flash |" in runner.markdown(run)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    runner.annotate("warning", "Eval run baseline: 3 failed chat calls, on gemini-3.8-flash", "quota::exceeded")
+    out = capsys.readouterr().out
+    assert out.startswith("::warning title=Eval run baseline: 3 failed chat calls%2C on gemini-3.8-flash::quota: :exceeded")
+
+
+def test_review_real_judges_newest_first_up_to_the_limit(scripted, main_db):
+    from datetime import timedelta
+    from app.models import Conversation, Lead, Message, utcnow
+    from evals import review_real
+    lead = Lead(name="R", status="engaged", profile_json={}, consent_channels=["web"])
+    main_db.add(lead)
+    main_db.flush()
+    now = utcnow()
+    for age_h in (30, 10, 20):
+        conv = Conversation(lead_id=lead.id, started_at=now - timedelta(hours=age_h), ended_at=now - timedelta(hours=age_h - 1))
+        main_db.add(conv)
+        main_db.flush()
+        main_db.add(Message(conversation_id=conv.id, role="user", content=f"hi {age_h}"))
+    main_db.flush()
+    scripted["eval_judge"] += [{**JUDGE_OK, "customer_experience": 2}, JUDGE_OK]
+    log = review_real.review(main_db, llm.Router(), 168, limit=2)
+    assert len(log) == 3 and log[-1].startswith("stopped after 2 conversations")
+    queued = list(main_db.scalars(select(ReviewItem).where(ReviewItem.source == "conversation")))
+    newest = main_db.scalar(select(Conversation).order_by(Conversation.started_at.desc()))
+    assert [q.conversation_id for q in queued] == [newest.id] and "customer experience 2" in queued[0].reason

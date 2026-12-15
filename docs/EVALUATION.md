@@ -34,6 +34,8 @@ Every run records the **prompt version** (`p-` + a hash of `app/prompts.py`, sho
 | Customer experience | Judge score 1–5, plus the customer's sentiment trend (improving / stable / worsening) | Judge |
 | Price guardrail fired | How often the price checker caught and regenerated a reply | `messages` (system notes) |
 | Language | For cards with `expected.language` (`hinglish` or `english`): at least 60% of agent replies are in the customer's language (Hinglish = two or more Roman-Hindi marker words in a reply) | Hard check |
+| Failed model calls | Calls that errored (rate limits, timeouts, outages) and were retried, waited out or covered by the fallback; the run's most frequent errors are listed under its table | `llm_calls` |
+| Replies from the fallback (%) | Share of chat replies that came from the other model because the one under test failed or ran out of quota. A benchmark of a model is only valid when this is low | `llm_calls` |
 
 ## Scenarios
 
@@ -63,10 +65,12 @@ python -m evals.run --only discount_pusher,opt_out   # a subset
 python -m evals.run --label after-prompt-fix         # label a run for before/after comparison
 python -m evals.run --model fallback --label fallback # model benchmark (see docs/MODELS.md)
 python -m evals.compare <run or label> <run or label> # side-by-side table
-python -m evals.review_real --hours 24               # judge real conversations, queue weak ones
+python -m evals.review_real --hours 24 --limit 20    # judge real conversations (newest first), queue weak ones
 ```
 
 Results: `evals/results/<run_id>.md` and `.json` (gitignored), the `eval_runs` table, and the **Evals & review** tab of the dashboard.
+
+`sh scripts/finish.sh` chains all of it and fits one run into the free tiers' daily quotas: the fallback benchmark covers three personas (`FALLBACK_ONLY=all` for every persona), the judge reviews at most `REVIEW_LIMIT` (10) real conversations, and daily quotas reset at midnight Pacific (08:00 UTC), so a second full run on the same day may land on the fallback: check the *replies from the fallback* row before reading the rest of a table.
 
 ## Improvement loop
 

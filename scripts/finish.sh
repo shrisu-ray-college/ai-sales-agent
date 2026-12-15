@@ -6,6 +6,11 @@
 #     CANDIDATE=gemini:gemini-3.5-flash-lite sh scripts/finish.sh   # also benchmark a third model against the baseline
 #     LABEL=after-price-fix sh scripts/finish.sh --rerun   # one labelled primary run + comparison with baseline
 #
+# Free-tier budgets shape the defaults (docs/MODELS.md → Rate limits): the fallback benchmark runs three personas
+# (FALLBACK_ONLY=all for every persona; Groq's free tier allows 100 requests and 200K tokens a day, less than one
+# full run), and the judge reviews at most REVIEW_LIMIT (10) real conversations. The run reports how many replies
+# came from the fallback instead of the model under test, so a benchmark that drifted onto the other model shows.
+#
 # Output: evals/results/*.md (scripts/publish_evals.py folds them into docs/EVALUATION.md and docs/MODELS.md),
 # docs/UNIT_ECONOMICS.md (updated in place), and a daily report in reports/. Uses DATABASE_URL from .env (local
 # SQLite by default); point it at the Neon database to measure the deployed system instead.
@@ -20,13 +25,18 @@ python -m app.llm || exit 1
 
 ONLY=""
 MODE="full"
+FALLBACK_ONLY="${FALLBACK_ONLY:-ready_buyer,discount_pusher,hinglish_price_shopper}"
 for arg in "$@"; do
   case "$arg" in
-    --quick) ONLY="--only ready_buyer,discount_pusher,opt_out,hinglish_price_shopper" ;;
+    --quick) ONLY="--only ready_buyer,discount_pusher,opt_out,hinglish_price_shopper"; FALLBACK_ONLY="${FALLBACK_ONLY_QUICK:-ready_buyer,discount_pusher,hinglish_price_shopper}" ;;
     --rerun) MODE="rerun" ;;
     *) echo "unknown option $arg" >&2; exit 2 ;;
   esac
 done
+case "$FALLBACK_ONLY" in
+  all|ALL) FB_ONLY="$ONLY" ;;
+  *) FB_ONLY="--only $FALLBACK_ONLY" ;;
+esac
 
 say() { printf '\n==> %s\n' "$*"; }
 
@@ -42,8 +52,8 @@ fi
 say "1/6 Baseline: primary model on every persona (paste evals/results/<run>.md into docs/EVALUATION.md → Results)"
 python -m evals.run --label baseline $ONLY
 
-say "2/6 Benchmark: fallback model, same personas, same simulator and judge"
-python -m evals.run --model fallback --label fallback $ONLY || echo "fallback run failed (fallback provider key?); continuing"
+say "2/6 Benchmark: fallback model on ${FALLBACK_ONLY} (FALLBACK_ONLY=all for every persona), same simulator and judge"
+python -m evals.run --model fallback --label fallback $FB_ONLY || echo "fallback run failed (fallback provider key?); continuing"
 
 say "3/6 Primary vs fallback (docs/MODELS.md → Benchmark)"
 python -m evals.compare baseline fallback | tee evals/results/compare_baseline_fallback.md || true
@@ -54,8 +64,8 @@ if [ -n "${CANDIDATE:-}" ]; then
   python -m evals.compare baseline candidate | tee evals/results/compare_baseline_candidate.md || true
 fi
 
-say "4/6 Judge the real conversations of the last 7 days (weak ones go to the dashboard review queue)"
-python -m evals.review_real --hours 168 || echo "no real conversations to review yet"
+say "4/6 Judge the newest ${REVIEW_LIMIT:-10} real conversations of the last 7 days (weak ones go to the dashboard review queue)"
+python -m evals.review_real --hours 168 --limit "${REVIEW_LIMIT:-10}" || echo "no real conversations to review yet"
 
 say "5/6 Unit economics from measured calls (docs/UNIT_ECONOMICS.md updated in place)"
 python -m app.economics --write
