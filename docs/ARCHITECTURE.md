@@ -24,9 +24,9 @@ flowchart TB
         Channels[Channels + outbox<br/>app/channels.py]
     end
 
-    Primary[(Primary model<br/>Gemini 3.5 Flash-Lite)]
+    Primary[(Primary model<br/>DeepSeek V4.1 Flash)]
     Fallback[(Fallback model<br/>GPT-OSS 120B on Groq)]
-    Fallback2[(Second fallback<br/>DeepSeek V4.1 Flash)]
+    Fallback2[(Second fallback<br/>Gemini 3.5 Flash-Lite)]
     DB[(Postgres + pgvector<br/>or SQLite locally)]
     Dash[Streamlit dashboard<br/>dashboard.py]
     Inbox[Test inbox<br/>email only]
@@ -56,7 +56,7 @@ flowchart TB
 | Part | Responsibility | File |
 |---|---|---|
 | Agent turn | Rules in code, slot extraction, model + tools, price check, scoring | `app/agent.py` |
-| Router | Primary model with retries, then the fallback chain (Groq, then DeepSeek), each on another provider; logs every attempt | `app/llm.py` |
+| Router | Primary model with retries, then the fallback chain (Groq, then Gemini), each on another provider; logs every attempt | `app/llm.py` |
 | Tools | Catalogue, pricing, knowledge base, discount check, trial, payment link, follow-up, lead status, escalation, opt-out. All business rules are enforced here | `app/tools.py`, `app/leads.py` |
 | Guardrails | Price checker, PII scrubbing, phrase rules | `app/guardrails.py` |
 | Prompt | Goals, stages, tone; no hard limits rely on it | `app/prompts.py` |

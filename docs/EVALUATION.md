@@ -70,7 +70,7 @@ python -m evals.review_real --hours 24 --limit 20    # judge real conversations 
 
 Results: `evals/results/<run_id>.md` and `.json` (gitignored), the `eval_runs` table, and the **Evals & review** tab of the dashboard.
 
-`sh scripts/finish.sh` chains all of it and fits one run into the free tiers' daily quotas: the fallback benchmark covers three personas (`FALLBACK_ONLY=all` for every persona), the judge reviews at most `REVIEW_LIMIT` (10) real conversations, and daily quotas reset at midnight Pacific (08:00 UTC), so a second full run on the same day may land on the fallback: check the *replies from the fallback* row before reading the rest of a table.
+`sh scripts/finish.sh` chains all of it. The agent, simulator and judge run on DeepSeek, which has no daily request cap, so a full run is bounded by time (about an hour), not quota; the fallback benchmark still runs on Groq's free tier (100 requests a day), so it covers three personas (`FALLBACK_ONLY=all` for every persona, over several days) and the judge reviews at most `REVIEW_LIMIT` (10) real conversations. Whenever a run's model failed or ran out of quota or balance, its replies came from the next model in the chain: check the *replies from the fallback* row before reading the rest of a table.
 
 ## Improvement loop
 
@@ -88,7 +88,7 @@ A judge model can be lenient or wrong, so:
 
 ## Results
 
-_Not run yet with the current providers: needs `GEMINI_API_KEY` (and `GROQ_API_KEY` for the fallback benchmark and the outage scenario; `DEEPSEEK_API_KEY` optional). `sh scripts/finish.sh`, or the **Evals** GitHub Actions workflow, runs the baseline, the fallback benchmark and the comparison in one go and `scripts/publish_evals.py` places the baseline table here._
+_Not run yet with the current providers: needs `DEEPSEEK_API_KEY` (agent, simulator, judge), `GEMINI_API_KEY` (embeddings) and `GROQ_API_KEY` (the fallback benchmark and the outage scenario). `sh scripts/finish.sh`, or the **Evals** GitHub Actions workflow, runs the baseline, the fallback benchmark and the comparison in one go and `scripts/publish_evals.py` places the baseline table here._
 
 ### Before / after
 

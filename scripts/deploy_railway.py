@@ -9,7 +9,7 @@ Environment:
   RAILWAY_TOKEN        railway.com/account/tokens → account token ("No workspace")  (required)
   NEON_API_KEY         Neon → Account settings → API keys        (required unless DATABASE_URL is set)
   DATABASE_URL         use an existing Postgres instead of creating one on Neon
-  GEMINI_API_KEY, GROQ_API_KEY, DEEPSEEK_API_KEY, OPENAI_API_KEY, NVIDIA_API_KEY (passed to the services; chat needs the primary's)
+  DEEPSEEK_API_KEY, GEMINI_API_KEY, GROQ_API_KEY, OPENAI_API_KEY, NVIDIA_API_KEY (passed to the services; chat needs the primary's)
   PUBLIC_DEMO          1 = no password: anyone can open the chat UI and the dashboard (the default in the workflow)
   DEMO_PASSWORD        basic-auth password when PUBLIC_DEMO is not 1; when unset the one already on the service
                        is kept, or a random one is generated and left ONLY in the service's Railway variables

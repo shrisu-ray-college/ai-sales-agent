@@ -8,7 +8,7 @@ Environment:
   RENDER_API_KEY      Render → Account settings → API Keys                  (required)
   NEON_API_KEY        Neon → Account settings → API keys                    (required unless DATABASE_URL is set)
   DATABASE_URL        use an existing Postgres instead of creating one on Neon
-  GEMINI_API_KEY, GROQ_API_KEY, OPENAI_API_KEY, NVIDIA_API_KEY (passed to the services; chat needs the primary's)
+  GEMINI_API_KEY, GROQ_API_KEY, DEEPSEEK_API_KEY, OPENAI_API_KEY, NVIDIA_API_KEY (passed to the services; chat needs the primary's)
   DEMO_PASSWORD        basic-auth password; when unset the existing one on the service is kept,
                        or a random one is generated and left ONLY in the service's Render environment
   REPO_URL            default: https://github.com/$GITHUB_REPOSITORY
@@ -224,6 +224,7 @@ def main():
                                          neon_org_id(neon_key, env("NEON_ORG_ID")))
     common = {"DATABASE_URL": database_url, "DEMO_PASSWORD": password,
               "GEMINI_API_KEY": env("GEMINI_API_KEY", ""), "GROQ_API_KEY": env("GROQ_API_KEY", ""),
+              "DEEPSEEK_API_KEY": env("DEEPSEEK_API_KEY", ""),
               "OPENAI_API_KEY": env("OPENAI_API_KEY", ""), "NVIDIA_API_KEY": env("NVIDIA_API_KEY", ""), "PYTHONUNBUFFERED": "1"}
     services = [
         (f"{prefix}-api", {**common, "APP_ROLE": "api", "SEED_IF_EMPTY": "1", "SEED_HISTORY": "1"}, "/health"),

@@ -62,7 +62,8 @@ def embed(texts: list[str], session: Session | None = None) -> tuple[list[list[f
     start = time.perf_counter()
     resp = client.embeddings.create(model=cfg["model"], input=texts)
     if session is not None:
-        tokens = resp.usage.prompt_tokens
+        # some providers (Gemini's OpenAI-compatible endpoint) return no usage block for embeddings
+        tokens = getattr(resp.usage, "prompt_tokens", None) or 0
         price = settings.config()["llm"]["pricing_per_million"].get(cfg["model"], {}).get("input", 0)
         session.add(LLMCall(
             purpose="embed", model=cfg["model"], input_tokens=tokens,

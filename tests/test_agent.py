@@ -139,7 +139,7 @@ def test_router_retries_then_falls_back(s, monkeypatch):
     chain = llm.fallback_targets(cfg)
     primary, fallback = cfg["primary"]["provider"], chain[0]["provider"]
     assert primary != fallback                       # the fallback is on another provider (D-04)
-    assert [t["provider"] for t in chain] == ["groq", "deepseek"]
+    assert [t["provider"] for t in chain] == ["groq", "gemini"]
     for t in chain:
         monkeypatch.setattr(llm.settings, llm.provider(t["provider"])["key_env"], "k")
 
@@ -151,10 +151,10 @@ def test_router_retries_then_falls_back(s, monkeypatch):
 
     monkeypatch.setattr(llm.Router, "_call", fake_call)
     res = llm.Router().chat(s, [{"role": "user", "content": "hi"}], purpose="chat")
-    assert res.used_fallback and res.content == "hello" and res.model == "deepseek-flash"
-    assert seen == [primary] * (1 + cfg["max_retries"]) + ["groq", "deepseek"]     # the chain, in order
+    assert res.used_fallback and res.content == "hello" and res.model == "gemini-3.5-flash-lite"
+    assert seen == [primary] * (1 + cfg["max_retries"]) + ["groq", "gemini"]     # the chain, in order
     # a fallback without a key is skipped; the first one is kept so the error names it
-    monkeypatch.setattr(llm.settings, "DEEPSEEK_API_KEY", "")
+    monkeypatch.setattr(llm.settings, "GEMINI_API_KEY", "")
     assert [t["provider"] for t in llm.Router().fallbacks(cfg)] == ["groq"]
     monkeypatch.setattr(llm.settings, "GROQ_API_KEY", "")
     assert [t["provider"] for t in llm.Router().fallbacks(cfg)] == ["groq"]
@@ -209,7 +209,7 @@ def test_side_jobs_go_to_the_model_configured_for_their_purpose(s, monkeypatch):
     """Slot extraction and the analysis run on llm.by_purpose's lite model, even for an eval router whose primary is
     the model under test; chat stays on the primary; the fallback covers both."""
     cfg = llm.settings.config()["llm"]
-    assert cfg["by_purpose"]["slots"]["model"] == cfg["by_purpose"]["analyzer"]["model"] != cfg["primary"]["model"]
+    assert cfg["by_purpose"]["slots"]["model"] == cfg["by_purpose"]["analyzer"]["model"]
     calls = []
 
     def fake_call(self, session, target, messages, purpose, *a):
