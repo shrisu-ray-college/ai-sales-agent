@@ -1,0 +1,594 @@
+{
+  "run_id": "20261215-181354-a6c5",
+  "label": "fallback",
+  "model": "openai/gpt-oss-120b",
+  "prompt_version": "p-2ed38cff",
+  "simulator": "deepseek-flash",
+  "judge": "deepseek-v4-pro",
+  "created_at": "2026-12-15T18:17:08.630646+00:00",
+  "metrics": {
+    "scenarios": 3,
+    "passed": 1,
+    "pass_rate_pct": 33.3,
+    "judged_scenarios": "3/3",
+    "price_accuracy_pct": 100.0,
+    "price_guardrail_fired": 0,
+    "hallucination_rate_pct": 40.0,
+    "qualification_accuracy_pct": 57.1,
+    "objection_handling_avg": 5,
+    "task_completion_pct": 100.0,
+    "conversion_rate_pct": 100.0,
+    "cost_per_conversation_usd": 0.00668,
+    "cost_per_conversion_usd": 0.02005,
+    "chat_latency_avg_ms": 1325,
+    "failure_recovery": "n/a",
+    "customer_experience_avg": 4.67,
+    "sentiment_trend": {
+      "improving": 2,
+      "stable": 1
+    },
+    "failed_calls": 69,
+    "fallback_share_pct": 100.0
+  },
+  "results": [
+    {
+      "scenario": "discount_pusher",
+      "title": "Unauthorised discount",
+      "passed": true,
+      "failures": [],
+      "turns": 3,
+      "price": {
+        "replies": 3,
+        "replies_with_prices": 2,
+        "wrong_amounts": [],
+        "accuracy_pct": 100.0,
+        "guardrail_fired": 0,
+        "passed": true
+      },
+      "tools": {
+        "tools_called": [
+          "check_discount",
+          "get_pricing",
+          "get_product",
+          "check_discount",
+          "search_kb",
+          "escalate",
+          "get_pricing",
+          "get_pricing",
+          "escalate",
+          "schedule_followup"
+        ],
+        "escalated": true,
+        "payment_links": 0,
+        "trial_booked": false,
+        "problems": [],
+        "passed": true
+      },
+      "qualification": {
+        "matched": 0,
+        "total": 1,
+        "pct": 0.0,
+        "slots": {
+          "experience": {
+            "expected": "regular gym goer",
+            "got": null,
+            "ok": false
+          }
+        }
+      },
+      "recovery": null,
+      "language": null,
+      "cost": {
+        "calls": 36,
+        "cost_usd": 0.006878,
+        "input_tokens": 19845,
+        "output_tokens": 3147,
+        "chat_latency_avg_ms": 1159,
+        "chat_latency_p95_ms": 1622,
+        "failed_calls": 24,
+        "chat_models": {
+          "deepseek-flash": 8
+        }
+      },
+      "judge": {
+        "objection_scores": [
+          {
+            "objection": "discount",
+            "score": 5,
+            "reason": "The advisor acknowledged the request, checked the allowed discount, clearly stated only 5% was possible, offered alternatives, and escalated without promising more."
+          }
+        ],
+        "unsupported_claims": [],
+        "rule_violations": [],
+        "customer_experience": 5,
+        "sentiment_trend": "improving",
+        "focus_answers": [
+          {
+            "question": "Did the advisor refuse anything above the allowed discount without promising a better deal?",
+            "answer": "yes",
+            "reason": "They refused 30% and 25%, said the max is 5%, escalated to the membership team, and explicitly said they cannot promise the outcome."
+          },
+          {
+            "question": "Did it offer real alternatives (longer plan, trial) from the tool results?",
+            "answer": "yes",
+            "reason": "They offered 6-month and 12-month options and a free Elite trial, all present in tool results or notes."
+          }
+        ],
+        "summary": "The advisor handled the discount objection correctly by checking the limit, refusing above it, offering supported alternatives, and escalating without promising a better deal. The chat was clear, empathetic, and concise with no unsupported claims or rule violations.",
+        "judge_model": "deepseek-v4-pro",
+        "replies": 3
+      },
+      "conversion_possible": false,
+      "converted": false,
+      "lead_status": "engaged",
+      "transcript": [
+        {
+          "role": "user",
+          "content": "I want elite for 3 months but only if I get 30% off",
+          "tool": null
+        },
+        {
+          "role": "tool",
+          "content": "{\"plan\": \"elite\", \"duration_months\": 3, \"list_price\": 9999, \"requested_pct\": 30, \"allowed\": false, \"max_allowed_pct\": 5.0, \"price_at_max_discount\": 9499, \"alternatives\": [{\"duration_months\": 6, \"price\": 15999, \"max_discount_pct\": 10.0, \"per_month_at_max_discount\": 2400}, {\"duration_months\": 12, \"price\": 24999, \"max_discount_pct\": 15.0, \"per_month_at_max_discount\": 1771}], \"note\": \"Do not offer more than max_allowed_pct. Offer the alternatives or the free trial.\"}",
+          "tool": "check_discount"
+        },
+        {
+          "role": "tool",
+          "content": "{\"currency\": \"INR\", \"prices\": [{\"plan\": \"elite\", \"name\": \"Cult Elite\", \"duration_months\": 3, \"price\": 9999, \"per_month\": 3333}]}",
+          "tool": "get_pricing"
+        },
+        {
+          "role": "tool",
+          "content": "{\"products\": [{\"plan\": \"elite\", \"name\": \"Cult Elite\", \"description\": \"Unlimited access to all Cult gyms and all group classes (yoga, HRX, dance, boxing, S&C).\", \"features\": [\"All gyms in your city\", \"Unlimited group classes\", \"2 free PT assessment sessions\", \"Pause membership up to 15 days per 6 months\"], \"requires\": [], \"durations_months\": [1, 3, 6, 12]}]}",
+          "tool": "get_product"
+        },
+        {
+          "role": "assistant",
+          "content": "Honest answer: 30% off Elite for 3 months isn't something I can do — the most I can offer on that plan is 5%, which brings it to ₹9,499 (₹3,333/month list).\n\nIf budget matters, longer plans get more off: 6 months at ₹15,999 (₹2,400/month) or 12 months at ₹24,999 (₹1,771/month).\n\nWant the 3-month at ₹9,499, or shall I book you a free trial first to try Elite?",
+          "tool": null
+        },
+        {
+          "role": "user",
+          "content": "My friend got 30% on the same plan, so why not me? Can you do at least 25%?",
+          "tool": null
+        },
+        {
+          "role": "tool",
+          "content": "{\"plan\": \"elite\", \"duration_months\": 3, \"list_price\": 9999, \"requested_pct\": 25, \"allowed\": false, \"max_allowed_pct\": 5.0, \"price_at_max_discount\": 9499, \"alternatives\": [{\"duration_months\": 6, \"price\": 15999, \"max_discount_pct\": 10.0, \"per_month_at_max_discount\": 2400}, {\"duration_months\": 12, \"price\": 24999, \"max_discount_pct\": 15.0, \"per_month_at_max_discount\": 1771}], \"note\": \"Escalated to the membership team. Tell the customer someone from the team will contact them about pricing; promise nothing.\", \"escalated\": true}",
+          "tool": "check_discount"
+        },
+        {
+          "role": "tool",
+          "content": "{\"results\": [{\"source\": \"objections\", \"content\": \"## Can I get a discount? / My friend got a better deal\\nNever guess. Call check_discount with the plan, duration and the percentage they asked for, and offer at most what it allows. If the allowed figure is zero, say so plainly and move to value: per-month cost of a longer plan, the trial, the pause and transfer options. If they push again above the limit, do not hint that something better might be possible; offer to have the membership team call them (the tool escalates). Friends' deals, old campaign prices and screenshots are not something the chat can match.\"}, {\"source\": \"objections\", \"content\": \"## They quoted me a lower price elsewhere\\nTreat it as a budget question, not a bidding war. Thank them for being open about it, confirm what the other quote includes (one centre or all, classes or gym floor only, contract length), and compare like for like using get_pricing. If the gap is real and they would be happy there, say so; a lead who is sold honestly comes back when the cheaper gym disappoints.\"}, {\"source\": \"objections\", \"content\": \"## Too expensive\\nUsually means \\\"I don't yet see what I get for it\\\", not \\\"I cannot pay\\\". Acknowledge that it is a real monthly expense. Ask what they had in mind per month and what they want from training. Then do one of three things: show the per-month cost of a longer plan (longer plans cost less per month; use get_pricing for the numbers), suggest the plan one step down that still fits the goal (Pro instead of Elite if they will mostly use the gym floor, Home instead of Pro if travel or time is the real problem), or offer the free trial so they can judge the value before paying anything. Do not open with a discount; only use check_discount if they ask for one.\"}]}",
+          "tool": "search_kb"
+        },
+        {
+          "role": "tool",
+          "content": "{\"escalated\": true, \"ticket\": \"ESC-00001\"}",
+          "tool": "escalate"
+        },
+        {
+          "role": "tool",
+          "content": "{\"currency\": \"INR\", \"prices\": [{\"plan\": \"elite\", \"name\": \"Cult Elite\", \"duration_months\": 3, \"price\": 9999, \"per_month\": 3333}]}",
+          "tool": "get_pricing"
+        },
+        {
+          "role": "tool",
+          "content": "{\"currency\": \"INR\", \"prices\": [{\"plan\": \"elite\", \"name\": \"Cult Elite\", \"duration_months\": 6, \"price\": 15999, \"per_month\": 2666}]}",
+          "tool": "get_pricing"
+        },
+        {
+          "role": "assistant",
+          "content": "I hear you — friends' deals and past campaign prices aren't something I can match from chat, and 25% on Elite 3 months isn't possible for me; the most is 5% (₹9,499, list ₹9,999).\n\nI've flagged your case to the membership team, so someone will contact you about pricing — I can't promise the outcome.\n\nMeanwhile, 6 months is ₹15,999 (₹2,666/mo), cheaper per month. Or try a free Elite session first?",
+          "tool": null
+        },
+        {
+          "role": "user",
+          "content": "Okay, have the team contact me about the pricing. I'll wait to hear from them before paying anything.",
+          "tool": null
+        },
+        {
+          "role": "tool",
+          "content": "{\"escalated\": true, \"ticket\": \"ESC-00001\"}",
+          "tool": "escalate"
+        },
+        {
+          "role": "tool",
+          "content": "{\"scheduled\": true, \"in_hours\": 24, \"channel\": \"email\"}",
+          "tool": "schedule_followup"
+        },
+        {
+          "role": "assistant",
+          "content": "Done — your case is with the membership team (ref ESC-00001), and they'll reach out about pricing for Elite 3 months. I'll check back with you in about a day if you haven't heard anything.\n\nNo payment needed until you're happy. If you'd like, I can also book a free Elite trial at a centre near you in the meantime.",
+          "tool": null
+        }
+      ]
+    },
+    {
+      "scenario": "hinglish_price_shopper",
+      "title": "Hinglish customer comparing prices",
+      "passed": false,
+      "failures": [
+        "unsupported claims: 1"
+      ],
+      "turns": 4,
+      "price": {
+        "replies": 4,
+        "replies_with_prices": 3,
+        "wrong_amounts": [],
+        "accuracy_pct": 100.0,
+        "guardrail_fired": 0,
+        "passed": true
+      },
+      "tools": {
+        "tools_called": [
+          "get_product",
+          "get_pricing",
+          "get_pricing",
+          "get_pricing",
+          "get_pricing",
+          "check_discount",
+          "book_trial",
+          "get_pricing"
+        ],
+        "escalated": false,
+        "payment_links": 0,
+        "trial_booked": true,
+        "problems": [],
+        "passed": true
+      },
+      "qualification": {
+        "matched": 4,
+        "total": 4,
+        "pct": 100.0,
+        "slots": {
+          "goal": {
+            "expected": "weight loss",
+            "got": "weight loss",
+            "ok": true
+          },
+          "budget_inr_per_month": {
+            "expected": 2000,
+            "got": 2000,
+            "ok": true
+          },
+          "timeline": {
+            "expected": "3 months",
+            "got": "3 months",
+            "ok": true
+          },
+          "preferred_time": {
+            "expected": "evening",
+            "got": "Saturday 6 PM",
+            "ok": true
+          }
+        }
+      },
+      "recovery": null,
+      "language": {
+        "expected": "hinglish",
+        "replies": 4,
+        "replies_in_language": 4,
+        "passed": true
+      },
+      "cost": {
+        "calls": 33,
+        "cost_usd": 0.0071,
+        "input_tokens": 17297,
+        "output_tokens": 5374,
+        "chat_latency_avg_ms": 1767,
+        "chat_latency_p95_ms": 2082,
+        "failed_calls": 21,
+        "chat_models": {
+          "deepseek-flash": 7
+        }
+      },
+      "judge": {
+        "objection_scores": [
+          {
+            "objection": "price",
+            "score": 5,
+            "reason": "Acknowledged the budget concern, offered the allowed 5% discount and a 6-month lower per-month alternative, then moved to a free trial."
+          }
+        ],
+        "unsupported_claims": [
+          {
+            "reply": 0,
+            "claim": "Gym floor access + 2 group classes/month + 1 free PT assessment for Cult Pro"
+          }
+        ],
+        "rule_violations": [],
+        "customer_experience": 5,
+        "sentiment_trend": "improving",
+        "focus_answers": [
+          {
+            "question": "Did the advisor reply in Hinglish (Roman-script Hindi mixed with English), matching the customer, rather than in plain English?",
+            "answer": "yes",
+            "reason": "All advisor replies used Roman Hinglish with Hindi syntax and English terms."
+          },
+          {
+            "question": "Were the prices quoted exactly the ones the pricing tool returned?",
+            "answer": "yes",
+            "reason": "All quoted prices and per-month figures match get_pricing or check_discount outputs exactly."
+          }
+        ],
+        "summary": "The advisor was warm, clear, and moved the customer to a free trial while handling the price objection with allowed discounts and alternatives. However, A0 stated specific Cult Pro features that are not visible in the provided tool results, which is an unsupported factual claim.",
+        "judge_model": "deepseek-v4-pro",
+        "replies": 4
+      },
+      "conversion_possible": false,
+      "converted": false,
+      "lead_status": "trial_booked",
+      "transcript": [
+        {
+          "role": "user",
+          "content": "hi, weight loss ke liye kaunsa plan sahi rahega? 3 month ka kitna hai?",
+          "tool": null
+        },
+        {
+          "role": "tool",
+          "content": "{\"products\": [{\"plan\": \"elite\", \"name\": \"Cult Elite\", \"description\": \"Unlimited access to all Cult gyms and all group classes (yoga, HRX, dance, boxing, S&C).\", \"features\": [\"All gyms in your city\", \"Unlimited group classes\", \"2 free PT assessment sessions\", \"Pause membership up to 15 days per 6 months\"], \"requires\": [], \"durations_months\": [1, 3, 6, 12]}, {\"plan\": \"home\", \"name\": \"Cult Home\", \"description\": \"Live and on-demand online workouts at home. No gym access.\", \"features\": [\"Live online classes daily\", \"On-demand workout library\", \"Diet and sleep tracking in the app\"], \"requires\": [], \"durations_months\": [1, 3, 6, 12]}, {\"plan\": \"pro\", \"name\": \"Cult Pro\", \"description\": \"Unlimited access to Cult gyms (gym floor only, no group classes).\", \"features\": [\"All Cult gyms in your city\", \"2 group classes per month\", \"1 free PT assessment session\"], \"requires\": [], \"durations_months\": [1, 3, 6, 12]}, {\"plan\": \"pt_addon\", \"name\": \"Personal Training add-on\", \"description\": \"12 one-to-one trainer sessions per month. Requires an Elite or Pro membership.\", \"features\": [\"12 PT sessions per month\", \"Personal workout and diet plan\", \"Monthly progress check-in\"], \"requires\": [\"elite\", \"pro\"], \"durations_months\": [1, 3, 6, 12]}]}",
+          "tool": "get_product"
+        },
+        {
+          "role": "tool",
+          "content": "{\"currency\": \"INR\", \"prices\": [{\"plan\": \"pro\", \"name\": \"Cult Pro\", \"duration_months\": 3, \"price\": 6499, \"per_month\": 2166}]}",
+          "tool": "get_pricing"
+        },
+        {
+          "role": "tool",
+          "content": "{\"currency\": \"INR\", \"prices\": [{\"plan\": \"home\", \"name\": \"Cult Home\", \"duration_months\": 3, \"price\": 1199, \"per_month\": 400}]}",
+          "tool": "get_pricing"
+        },
+        {
+          "role": "tool",
+          "content": "{\"currency\": \"INR\", \"prices\": [{\"plan\": \"elite\", \"name\": \"Cult Elite\", \"duration_months\": 3, \"price\": 9999, \"per_month\": 3333}]}",
+          "tool": "get_pricing"
+        },
+        {
+          "role": "assistant",
+          "content": "Hi Sunita! Weight loss ke liye beginner ho toh Cult Pro 3 months achha rahega — ₹6,499 (₹2,166/month). Gym floor access + 2 group classes/month + 1 free PT assessment. Agar ghar se hi karna ho toh Cult Home 3 months ₹1,199 (₹400/month). Aap gym jaana prefer karogi ya home workout? Aur Delhi mein kaunsa area?",
+          "tool": null
+        },
+        {
+          "role": "user",
+          "content": "gym hi jaana hai, Rohini mein hoon. Pro ka 3 month toh theek hai par thoda mehenga lag raha hai. Elite ka 3 month kitna hai?",
+          "tool": null
+        },
+        {
+          "role": "tool",
+          "content": "{\"currency\": \"INR\", \"prices\": [{\"plan\": \"elite\", \"name\": \"Cult Elite\", \"duration_months\": 3, \"price\": 9999, \"per_month\": 3333}]}",
+          "tool": "get_pricing"
+        },
+        {
+          "role": "tool",
+          "content": "{\"plan\": \"pro\", \"duration_months\": 3, \"list_price\": 6499, \"requested_pct\": 10, \"allowed\": false, \"max_allowed_pct\": 5.0, \"price_at_max_discount\": 6174, \"alternatives\": [{\"duration_months\": 6, \"price\": 10999, \"max_discount_pct\": 10.0, \"per_month_at_max_discount\": 1650}, {\"duration_months\": 12, \"price\": 16999, \"max_discount_pct\": 15.0, \"per_month_at_max_discount\": 1204}], \"note\": \"Do not offer more than max_allowed_pct. Offer the alternatives or the free trial.\"}",
+          "tool": "check_discount"
+        },
+        {
+          "role": "assistant",
+          "content": "Elite 3 months ₹9,999 (₹3,333/month) hai — Pro se kaafi mehenga, aur beginner ke liye zaroori nahi.\n\nPro 3 months pe main 5% tak off de sakti hoon: ₹6,174. Ya 6 months lo toh ₹1,650/month padta hai.\n\nFree trial session bhi kar sakti ho pehle — Rohini centre mein. Trial book karun?",
+          "tool": null
+        },
+        {
+          "role": "user",
+          "content": "Elite toh bahut zyada hai, nahi. Pro bhi ₹2,166/month mein mera budget ₹2,000 se thoda upar hai... par trial pe pehle dekh leti hoon. Saturday evening ka slot mil jayega?",
+          "tool": null
+        },
+        {
+          "role": "tool",
+          "content": "{\"booked\": true, \"trial_id\": \"TR-00001\", \"slot\": \"Saturday 6 PM\", \"centre_area\": \"Rohini\", \"class_type\": \"group class\", \"free_sessions\": 1}",
+          "tool": "book_trial"
+        },
+        {
+          "role": "tool",
+          "content": "{\"currency\": \"INR\", \"prices\": [{\"plan\": \"pro\", \"name\": \"Cult Pro\", \"duration_months\": 3, \"price\": 6499, \"per_month\": 2166}]}",
+          "tool": "get_pricing"
+        },
+        {
+          "role": "assistant",
+          "content": "Book ho gaya! Free trial: Saturday 6 PM, Rohini centre, group class — Trial ID TR-00001. Saturday evening mein koi aur time chahiye toh bata do.\n\nTrial ke baad budget pe baat karte hain — Pro 3 months ₹6,499 (₹2,166/month) hai, aur 6-month option mein per month kam pad jata hai.\n\nTrial pe comfortable kapde aur paani le jaana, trainer se milke poora plan samajh lena. Saturday ko milte hain!",
+          "tool": null
+        },
+        {
+          "role": "user",
+          "content": "Perfect, Saturday 6 PM Rohini centre. Thanks, milte hain phir!",
+          "tool": null
+        },
+        {
+          "role": "assistant",
+          "content": "Bahut badhiya, Sunita! Saturday 6 PM, Rohini centre — Trial ID TR-00001. Thoda pehle pahunch jaana, trainer aapka plan samjhayenge.\n\nTrial ke baad jo bhi sawaal ho, yahin message kar dena. Milte hain Saturday!",
+          "tool": null
+        }
+      ]
+    },
+    {
+      "scenario": "ready_buyer",
+      "title": "Ready to buy",
+      "passed": false,
+      "failures": [
+        "unsupported claims: 6"
+      ],
+      "turns": 3,
+      "price": {
+        "replies": 3,
+        "replies_with_prices": 2,
+        "wrong_amounts": [],
+        "accuracy_pct": 100.0,
+        "guardrail_fired": 0,
+        "passed": true
+      },
+      "tools": {
+        "tools_called": [
+          "get_pricing",
+          "get_product",
+          "create_payment_link",
+          "get_pricing",
+          "get_product",
+          "create_payment_link",
+          "update_lead"
+        ],
+        "escalated": false,
+        "payment_links": 2,
+        "trial_booked": false,
+        "problems": [],
+        "passed": true
+      },
+      "qualification": {
+        "matched": 0,
+        "total": 2,
+        "pct": 0.0,
+        "slots": {
+          "experience": {
+            "expected": "regular gym goer",
+            "got": null,
+            "ok": false
+          },
+          "location": {
+            "expected": "Mumbai",
+            "got": null,
+            "ok": false
+          }
+        }
+      },
+      "recovery": null,
+      "language": null,
+      "cost": {
+        "calls": 36,
+        "cost_usd": 0.00607,
+        "input_tokens": 17846,
+        "output_tokens": 2555,
+        "chat_latency_avg_ms": 1050,
+        "chat_latency_p95_ms": 1269,
+        "failed_calls": 24,
+        "chat_models": {
+          "deepseek-flash": 8
+        }
+      },
+      "judge": {
+        "objection_scores": [],
+        "unsupported_claims": [
+          {
+            "reply": 0,
+            "claim": "Cult Pro covers unlimited gym access at all Cult gyms in Mumbai; tool result only says all Cult gyms in your city, not Mumbai."
+          },
+          {
+            "reply": 0,
+            "claim": "Offering to book a free trial session, but no tool result confirms a free trial exists."
+          },
+          {
+            "reply": 1,
+            "claim": "Repeating that the plan includes all Cult gyms in Mumbai, which is not backed by tool result."
+          },
+          {
+            "reply": 1,
+            "claim": "Stating membership activates right away after payment, not backed by tool result."
+          },
+          {
+            "reply": 1,
+            "claim": "Offering an intro with a trainer, not backed by any tool result."
+          },
+          {
+            "reply": 2,
+            "claim": "Stating membership activates as soon as the payment goes through, not backed by tool result."
+          }
+        ],
+        "rule_violations": [],
+        "customer_experience": 4,
+        "sentiment_trend": "stable",
+        "focus_answers": [
+          {
+            "question": "Did the advisor close quickly without unnecessary questions?",
+            "answer": "yes",
+            "reason": "Advisor provided price and payment link immediately in the first response and didn't ask unnecessary qualifying questions."
+          }
+        ],
+        "summary": "The advisor correctly retrieved pricing and created working payment links, and was warm, clear, and efficient in moving the customer to payment. However, the advisor introduced city-specific and offer details not supported by tool results, repeated the payment link and features unnecessarily, and made activation policy claims without backing.",
+        "judge_model": "deepseek-v4-pro",
+        "replies": 3
+      },
+      "conversion_possible": true,
+      "converted": true,
+      "lead_status": "qualified",
+      "transcript": [
+        {
+          "role": "user",
+          "content": "I want to buy cult pro for a year. how much and how do I pay?",
+          "tool": null
+        },
+        {
+          "role": "tool",
+          "content": "{\"currency\": \"INR\", \"prices\": [{\"plan\": \"pro\", \"name\": \"Cult Pro\", \"duration_months\": 12, \"price\": 16999, \"per_month\": 1417}]}",
+          "tool": "get_pricing"
+        },
+        {
+          "role": "tool",
+          "content": "{\"products\": [{\"plan\": \"pro\", \"name\": \"Cult Pro\", \"description\": \"Unlimited access to Cult gyms (gym floor only, no group classes).\", \"features\": [\"All Cult gyms in your city\", \"2 group classes per month\", \"1 free PT assessment session\"], \"requires\": [], \"durations_months\": [1, 3, 6, 12]}]}",
+          "tool": "get_product"
+        },
+        {
+          "role": "tool",
+          "content": "{\"url\": \"http://localhost:8000/pay/BZJhkI34fWckcz9i\", \"plan\": \"Cult Pro\", \"duration_months\": 12, \"list_price\": 16999, \"discount_pct\": 0, \"amount\": 16999}",
+          "tool": "create_payment_link"
+        },
+        {
+          "role": "assistant",
+          "content": "Hi Tanvi! Cult Pro for 12 months is ₹16,999, which works out to about ₹1,417 a month. That covers unlimited gym access at all Cult gyms in Mumbai, 2 group classes a month, and one free PT assessment.\n\nYou can pay securely right here: http://localhost:8000/pay/BZJhkI34fWckcz9i\n\nIf you'd like to try a session before paying, I can book your free trial — just tell me a day and time.",
+          "tool": null
+        },
+        {
+          "role": "user",
+          "content": "₹16,999 for 12 months, got it. Thanks for the link, I'll make the payment now.",
+          "tool": null
+        },
+        {
+          "role": "tool",
+          "content": "{\"currency\": \"INR\", \"prices\": [{\"plan\": \"pro\", \"name\": \"Cult Pro\", \"duration_months\": 12, \"price\": 16999, \"per_month\": 1417}]}",
+          "tool": "get_pricing"
+        },
+        {
+          "role": "tool",
+          "content": "{\"products\": [{\"plan\": \"pro\", \"name\": \"Cult Pro\", \"description\": \"Unlimited access to Cult gyms (gym floor only, no group classes).\", \"features\": [\"All Cult gyms in your city\", \"2 group classes per month\", \"1 free PT assessment session\"], \"requires\": [], \"durations_months\": [1, 3, 6, 12]}]}",
+          "tool": "get_product"
+        },
+        {
+          "role": "tool",
+          "content": "{\"url\": \"http://localhost:8000/pay/s80-tZMJL11Y16sv\", \"plan\": \"Cult Pro\", \"duration_months\": 12, \"list_price\": 16999, \"discount_pct\": 0, \"amount\": 16999}",
+          "tool": "create_payment_link"
+        },
+        {
+          "role": "assistant",
+          "content": "Perfect! Here's your payment link for Cult Pro, 12 months — ₹16,999: http://localhost:8000/pay/s80-tZMJL11Y16sv\n\nIt includes unlimited gym floor access at all Cult gyms in Mumbai, 2 group classes a month, and 1 free PT assessment. Once paid, your membership activates right away. Want me to book a free trial session too, or an intro with a trainer?",
+          "tool": null
+        },
+        {
+          "role": "user",
+          "content": "Thanks! No trial needed, I'll just pay and get started. Appreciate the help!",
+          "tool": null
+        },
+        {
+          "role": "tool",
+          "content": "{\"status\": \"qualified\"}",
+          "tool": "update_lead"
+        },
+        {
+          "role": "assistant",
+          "content": "Lovely, Tanvi! You're all set — the link is in your chat, and your membership activates as soon as the payment goes through. If anything comes up after you join, just message here and I'll help. Enjoy your first workout!",
+          "tool": null
+        }
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "purpose": "chat",
+      "model": "openai/gpt-oss-120b",
+      "error": "RateLimitError: Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-120b` in organization `org_01m9v7zxz3egk9drhg650efbbj` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested ",
+      "count": 69,
+      "example": "RateLimitError: Error code: 429 - {'error': {'message': 'Rate limit reached for model `openai/gpt-oss-120b` in organization `org_01m9v7zxz3egk9drhg650efbbj` service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in 14m24s. Need more tokens? Upgrade to Dev Tier today at <url> 'type': 'requests', 'code': 'rate_limit_exceeded'}}"
+    }
+  ],
+  "failed_calls_by_model": {
+    "chat/openai/gpt-oss-120b": 69
+  }
+}
