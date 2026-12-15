@@ -82,8 +82,11 @@ def publish(root: Path, label: str = "") -> list:
         raise SystemExit("no runs in evals/results/; run scripts/finish.sh first")
     published.mkdir(exist_ok=True)
     done = []
+    judged = str((runs.get("baseline") or {}).get("metrics", {}).get("judged_scenarios", "0/0")).split("/")[0]
+    if "baseline" in runs and judged == "0":
+        raise SystemExit("the baseline run judged no scenario (provider errors?); nothing published, see evals/results/")
     for name, run in runs.items():
-        if name not in ("baseline", "fallback", label):
+        if name not in ("baseline", "fallback", "candidate", label):
             continue
         for ext in ("md", "json"):
             src = results / f"{run['run_id']}.{ext}"
@@ -105,6 +108,10 @@ def publish(root: Path, label: str = "") -> list:
     if cmp_fb.exists() and cmp_fb.read_text(encoding="utf-8").lstrip().startswith("|"):
         body = ("Measured by `sh scripts/finish.sh`: `evals.run` once per model, then `evals.compare baseline fallback`. "
                 "Same personas, simulator and judge; only the agent's model changes.\n\n" + cmp_fb.read_text(encoding="utf-8"))
+        cmp_cand = results / "compare_baseline_candidate.md"
+        if cmp_cand.exists() and cmp_cand.read_text(encoding="utf-8").lstrip().startswith("|") and "candidate" in runs:
+            body += (f"\n\nA third candidate, `{runs['candidate']['model']}` (`CANDIDATE=provider:model sh scripts/finish.sh`), "
+                     "against the same baseline:\n\n" + cmp_cand.read_text(encoding="utf-8"))
         if replace_section(models, "## Benchmark: primary vs fallback", body):
             done.append("docs/MODELS.md → Benchmark")
     if label:

@@ -1,25 +1,22 @@
 #!/usr/bin/env sh
 # Everything that needs a model, in one go. Run from the repo root with the venv active and keys in .env:
 #
-#     sh scripts/finish.sh                 # full run: ~25 model-minutes, a few dollars at most
+#     sh scripts/finish.sh                 # full run: 30-60 model-minutes on the free tiers (rate-limit waits), free
 #     sh scripts/finish.sh --quick         # 4 scenarios per run instead of 13
+#     CANDIDATE=gemini:gemini-3.5-flash-lite sh scripts/finish.sh   # also benchmark a third model against the baseline
 #     LABEL=after-price-fix sh scripts/finish.sh --rerun   # one labelled primary run + comparison with baseline
 #
-# Output: evals/results/*.md (paste into docs/EVALUATION.md and docs/MODELS.md), docs/UNIT_ECONOMICS.md
-# (updated in place), and a daily report in reports/. Uses DATABASE_URL from .env (local SQLite by default);
-# point it at the Neon database to measure the deployed system instead.
+# Output: evals/results/*.md (scripts/publish_evals.py folds them into docs/EVALUATION.md and docs/MODELS.md),
+# docs/UNIT_ECONOMICS.md (updated in place), and a daily report in reports/. Uses DATABASE_URL from .env (local
+# SQLite by default); point it at the Neon database to measure the deployed system instead.
 set -eu
 cd "$(dirname "$0")/.."
 
 if [ -f .env ]; then
   set -a; . ./.env; set +a
 fi
-if [ -z "${OPENAI_API_KEY:-}" ]; then
-  echo "OPENAI_API_KEY is not set (put it in .env). Nothing here works without it." >&2; exit 1
-fi
-if [ -z "${GROQ_API_KEY:-}" ]; then
-  echo "GROQ_API_KEY is not set: the fallback benchmark and outage scenario will fail. Continuing in 5 s..." >&2; sleep 5
-fi
+# Which providers config.yaml uses and whether their keys are present; stops when the primary has none.
+python -m app.llm || exit 1
 
 ONLY=""
 MODE="full"
@@ -46,10 +43,16 @@ say "1/6 Baseline: primary model on every persona (paste evals/results/<run>.md 
 python -m evals.run --label baseline $ONLY
 
 say "2/6 Benchmark: fallback model, same personas, same simulator and judge"
-python -m evals.run --model fallback --label fallback $ONLY || echo "fallback run failed (GROQ_API_KEY?); continuing"
+python -m evals.run --model fallback --label fallback $ONLY || echo "fallback run failed (fallback provider key?); continuing"
 
-say "3/6 Primary vs fallback (paste into docs/MODELS.md → Benchmark)"
+say "3/6 Primary vs fallback (docs/MODELS.md → Benchmark)"
 python -m evals.compare baseline fallback | tee evals/results/compare_baseline_fallback.md || true
+
+if [ -n "${CANDIDATE:-}" ]; then
+  say "3b/6 Candidate $CANDIDATE, same personas, compared with the baseline"
+  python -m evals.run --model "$CANDIDATE" --label candidate $ONLY || echo "candidate run failed; continuing"
+  python -m evals.compare baseline candidate | tee evals/results/compare_baseline_candidate.md || true
+fi
 
 say "4/6 Judge the real conversations of the last 7 days (weak ones go to the dashboard review queue)"
 python -m evals.review_real --hours 168 || echo "no real conversations to review yet"

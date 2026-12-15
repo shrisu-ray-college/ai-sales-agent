@@ -2,6 +2,7 @@
 
     python -m evals.run                         # all personas, agent on the primary model
     python -m evals.run --model fallback        # same personas, agent on the fallback model (benchmark)
+    python -m evals.run --model gemini:gemini-3.5-flash-lite --label lite   # any other candidate
     python -m evals.run --only discount_pusher,opt_out --label after-prompt-fix
 
 Each run uses a fresh SQLite database under evals/results/ so demo data is untouched.
@@ -24,7 +25,7 @@ from app import agent, analyzer, settings
 from app.catalog import sync_products
 from app.db import init_db, make_engine, session_scope
 from app.kb import load_kb
-from app.llm import FAILURE_INJECTION, Router
+from app.llm import FAILURE_INJECTION, Router, key_status
 from app.models import Conversation, EvalRun, Followup, Lead, Message, ReviewItem, utcnow
 from app.prompts import PROMPT_VERSION
 from evals import checks
@@ -41,10 +42,20 @@ def load_personas(only: list[str] | None = None) -> list[dict]:
 
 
 def routers(model: str) -> tuple[Router, Router, Router, str]:
-    """(agent, simulator, judge, model name under test)."""
+    """(agent, simulator, judge, model name under test). `model` is primary, fallback, or provider:model for any
+    other candidate (e.g. gemini:gemini-3.5-flash-lite); a candidate keeps the configured fallback behind it."""
     llm, ev = settings.config()["llm"], settings.config()["evals"]
-    target = llm["fallback"] if model == "fallback" else llm["primary"]
-    agent_router = Router(primary=target, fallback=llm["fallback"])
+    if model == "fallback":
+        target = llm["fallback"]
+    elif model == "primary" or not model:
+        target = llm["primary"]
+    else:
+        prov, _, name = model.partition(":")
+        if not name:
+            raise SystemExit("--model takes primary, fallback or provider:model (e.g. gemini:gemini-3.5-flash-lite)")
+        target = {"provider": prov, "model": name, "reasoning_effort": llm["primary"].get("reasoning_effort")}
+    fallback = llm["primary"] if target["model"] == llm["fallback"]["model"] else llm["fallback"]
+    agent_router = Router(primary=target, fallback=fallback)
     return agent_router, Router(primary=ev["simulator"]), Router(primary=ev["judge"]), target["model"]
 
 
@@ -269,14 +280,19 @@ def record(run: dict, session: Session | None = None) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--model", choices=["primary", "fallback"], default="primary")
+    ap.add_argument("--model", default="primary", help="primary (default), fallback, or provider:model for another candidate")
     ap.add_argument("--only", help="comma-separated persona ids")
     ap.add_argument("--label", default="")
     ap.add_argument("--max-turns", type=int)
     ap.add_argument("--dry-run", action="store_true", help="run even without API keys (every model call fails; tests the harness)")
     args = ap.parse_args()
-    if not (settings.OPENAI_API_KEY or settings.GROQ_API_KEY) and not args.dry_run:
-        raise SystemExit("No API keys in .env (OPENAI_API_KEY / GROQ_API_KEY). Add them, or pass --dry-run to test the harness.")
+    if not args.dry_run and not any(key_status().values()):
+        raise SystemExit("No model key in .env (see `python -m app.llm`). Add one, or pass --dry-run to test the harness.")
+    # An eval measures the model under test, so free-tier per-minute limits are waited out longer than in the
+    # live chat (config.yaml -> llm.rate_limit_*), where a quick fallback reply is worth more than the wait.
+    llm_cfg = settings.config()["llm"]
+    llm_cfg["rate_limit_wait_seconds"] = max(llm_cfg.get("rate_limit_wait_seconds", 0), 120)
+    llm_cfg["rate_limit_max_waits"] = max(llm_cfg.get("rate_limit_max_waits", 0), 6)
     cards = load_personas(args.only.split(",") if args.only else None)
     if not cards:
         raise SystemExit("no personas matched")

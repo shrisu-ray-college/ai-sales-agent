@@ -1,6 +1,6 @@
 # Deploys to Render (two free web services) with a Neon Postgres, from GitHub's runners.
 # Secrets (Settings → Secrets and variables → Actions): RENDER_API_KEY and NEON_API_KEY are required;
-# OPENAI_API_KEY / GROQ_API_KEY make the chat answer; DEMO_PASSWORD is optional (generated and kept on
+# GEMINI_API_KEY / GROQ_API_KEY (the providers in config.yaml) make the chat answer; DEMO_PASSWORD is optional (generated and kept on
 # the Render services when absent). Nothing is printed except the service URLs.
 name: Deploy
 
@@ -31,8 +31,10 @@ jobs:
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
           RENDER_OWNER_ID: ${{ vars.RENDER_OWNER_ID }}
           NEON_ORG_ID: ${{ vars.NEON_ORG_ID }}

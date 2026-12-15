@@ -24,8 +24,8 @@ flowchart TB
         Channels[Channels + outbox<br/>app/channels.py]
     end
 
-    Primary[(Primary model<br/>GPT-4o-mini)]
-    Fallback[(Fallback model<br/>Llama 3.3 70B on Groq)]
+    Primary[(Primary model<br/>Gemini 3.8 Flash)]
+    Fallback[(Fallback model<br/>GPT-OSS 120B on Groq)]
     DB[(Postgres + pgvector<br/>or SQLite locally)]
     Dash[Streamlit dashboard<br/>dashboard.py]
     Inbox[Test inbox<br/>email only]

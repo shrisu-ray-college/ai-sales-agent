@@ -29,10 +29,12 @@ What this system does not do, or does only partly, and what it would take to cha
 ## Evaluation
 - **Simulated customers are more cooperative than real ones.** Pass rates are an upper bound.
 - **The judge is a model.** It is audited by hand from the dashboard, but on a small sample.
-- **Results depend on model versions** that change upstream; every run records the model and the prompt version so a drift is at least visible.
+- **Results depend on model versions** that change upstream; every run records the model and the prompt version so a drift is at least visible. Providers also retire models: the first fallback (Llama 3.3 70B on Groq) was withdrawn for free keys in August 2026, which the first eval run discovered.
+- **Free tiers shape the evaluation.** Every model runs on a no-card free tier with per-minute and per-day request quotas; the router waits out short limits, but a full run can take an hour and the fallback benchmark may not fit in one day on Groq's free tier (`--quick` does). Cost figures use paid list prices, so they are what the traffic would cost, not what was paid.
 - **The unit economics are an estimate until real conversations exist.** `docs/UNIT_ECONOMICS.md` carries a token-based estimate and a measured block; only the measured block uses real `llm_calls` rows.
 
 ## Privacy and compliance
 - **Consent and opt-out are enforced, but there is no data-retention policy, export or delete-my-data flow** (needed under India's DPDP Act).
 - **PII scrubbing covers card, Aadhaar and PAN numbers only.** Names, phones and emails of leads are stored and sent to the model provider.
+- **Free-tier prompts may be used by the provider.** Google states that free-tier content is used to improve its products; this project only ever sends synthetic leads and conversations, and a real deployment would use the paid tier (or a provider with a no-training contract) before any customer data is involved.
 - **The demo password is a single shared secret**, not user accounts or roles. The rate limit caps the damage of a leaked password; it does not replace authentication.

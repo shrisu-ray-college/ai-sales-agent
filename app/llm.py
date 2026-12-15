@@ -1,9 +1,14 @@
 """LLM router: primary model with retries, then a fallback on a different provider.
 
+Providers are any OpenAI-compatible chat endpoint, declared in config.yaml -> llm.providers
+(base URL + the environment variable holding the key), so a model or provider change is a
+config edit. A 429 with a short Retry-After is waited out before the fallback is tried.
+
 Every attempt (success or failure) is written to llm_calls. Responses are
 normalised into LLMResult so the agent does not depend on one SDK's types.
 """
 import json
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -12,9 +17,12 @@ from sqlalchemy.orm import Session
 from app import settings
 from app.models import LLMCall
 
-BASE_URLS = {
-    "openai": None,
-    "groq": "https://api.groq.com/openai/v1",
+# Built-in providers; config.yaml -> llm.providers adds to or overrides these.
+PROVIDERS = {
+    "openai": {"base_url": None, "key_env": "OPENAI_API_KEY"},
+    "groq": {"base_url": "https://api.groq.com/openai/v1", "key_env": "GROQ_API_KEY"},
+    "gemini": {"base_url": "https://generativelanguage.googleapis.com/v1beta/openai/", "key_env": "GEMINI_API_KEY"},
+    "nvidia": {"base_url": "https://integrate.api.nvidia.com/v1", "key_env": "NVIDIA_API_KEY"},
 }
 
 # Toggled from the UI / admin endpoint to demo the fallback path.
@@ -51,8 +59,37 @@ class LLMResult:
         return msg
 
 
-def _api_key(provider: str) -> str:
-    return {"openai": settings.OPENAI_API_KEY, "groq": settings.GROQ_API_KEY}.get(provider, "")
+def provider(name: str) -> dict:
+    """base_url and key_env for a provider name (config.yaml overrides the built-ins)."""
+    configured = (settings.config()["llm"].get("providers") or {}).get(name) or {}
+    known = PROVIDERS.get(name) or {"base_url": None, "key_env": f"{name.upper()}_API_KEY"}
+    return {**known, **configured}
+
+
+def _api_key(provider_name: str) -> str:
+    return settings.api_key(provider(provider_name)["key_env"])
+
+
+def _retry_after(exc: Exception) -> float | None:
+    """Seconds a 429 asked us to wait (Retry-After header, or Gemini's retryDelay in the body); None if not a rate limit."""
+    if getattr(exc, "status_code", None) != 429:
+        return None
+    headers = getattr(getattr(exc, "response", None), "headers", None) or {}
+    for name, scale in (("retry-after-ms", 0.001), ("retry-after", 1.0)):
+        try:
+            return float(headers.get(name)) * scale
+        except (TypeError, ValueError):
+            continue
+    m = re.search(r"retryDelay[\"']?\s*:\s*[\"']?(\d+(?:\.\d+)?)s", str(getattr(exc, "body", None) or exc))
+    return float(m.group(1)) if m else 20.0
+
+
+def key_status() -> dict:
+    """Which configured providers have a key (for /health and the pre-flight check)."""
+    cfg = settings.config()
+    names = {cfg["llm"]["primary"]["provider"], cfg["llm"]["fallback"]["provider"], cfg["embeddings"]["provider"],
+             cfg["evals"]["simulator"]["provider"], cfg["evals"]["judge"]["provider"]}
+    return {n: bool(_api_key(n)) for n in sorted(names)}
 
 
 def _cost(model: str, tokens_in: int, tokens_out: int) -> float:
@@ -72,9 +109,14 @@ class Router:
         cfg = settings.config()["llm"]
         targets = [("primary", self.primary or cfg["primary"], 1 + cfg["max_retries"]),
                    ("fallback", self.fallback or cfg["fallback"], 1)]
+        # Free tiers rate-limit per minute: a short Retry-After is waited out (a few times per call) instead of
+        # giving the turn to the fallback. A long one (daily quota) falls through at once.
+        waits_left, max_wait = cfg.get("rate_limit_max_waits", 3), cfg.get("rate_limit_wait_seconds", 45)
         last_error, errors = "no model configured", []
         for role, target, attempts in targets:
-            for attempt in range(attempts):
+            attempt = 0
+            while attempt < attempts:
+                attempt += 1
                 try:
                     if role == "primary" and FAILURE_INJECTION["primary_down"]:
                         raise RuntimeError("simulated primary outage")
@@ -91,8 +133,13 @@ class Router:
                     ))
                     session.flush()
                     simulated = "simulated" in last_error or "missing API key" in last_error
-                    if attempt < attempts - 1 and not simulated:
-                        time.sleep(0.5 * 2 ** attempt)
+                    wait = _retry_after(exc)
+                    if wait is not None and wait <= max_wait and waits_left > 0:
+                        waits_left -= 1
+                        attempt -= 1                      # a rate-limit wait does not use up an attempt
+                        time.sleep(wait + 0.5)
+                    elif attempt < attempts and not simulated:
+                        time.sleep(0.5 * 2 ** (attempt - 1))
                     elif simulated:
                         break
         raise LLMUnavailable("; ".join(dict.fromkeys(errors)) or last_error)
@@ -104,9 +151,11 @@ class Router:
         key = _api_key(target["provider"])
         if not key:
             raise RuntimeError(f"missing API key for {target['provider']}")
-        client = OpenAI(api_key=key, base_url=BASE_URLS[target["provider"]],
+        client = OpenAI(api_key=key, base_url=provider(target["provider"])["base_url"],
                         timeout=settings.config()["llm"]["timeout_seconds"], max_retries=0)
-        kwargs = {"model": target["model"], "messages": messages, "temperature": 0.3}
+        kwargs = {"model": target["model"], "messages": messages, "temperature": target.get("temperature", 0.3)}
+        if target.get("reasoning_effort"):            # reasoning models (gpt-oss, Gemini 3+): keep the chat snappy
+            kwargs["extra_body"] = {"reasoning_effort": target["reasoning_effort"]}     # works on every SDK version
         if tools:
             kwargs["tools"] = tools
             if tool_choice:
@@ -139,3 +188,25 @@ class Router:
 
 
 router = Router()
+
+
+def main() -> None:
+    """`python -m app.llm`: show the configured models and which keys are present; exit 1 if the primary has none."""
+    cfg = settings.config()
+    jobs = [("primary", cfg["llm"]["primary"]), ("fallback", cfg["llm"]["fallback"]), ("embeddings", cfg["embeddings"]),
+            ("eval simulator", cfg["evals"]["simulator"]), ("eval judge", cfg["evals"]["judge"])]
+    missing = []
+    for job, target in jobs:
+        env = provider(target["provider"])["key_env"]
+        has = bool(_api_key(target["provider"]))
+        print(f"{job:15} {target['provider']:8} {target['model']:28} {env}: {'set' if has else 'MISSING'}")
+        if not has:
+            missing.append(job)
+    if "primary" in missing:
+        raise SystemExit(f"no key for the primary model: set {provider(cfg['llm']['primary']['provider'])['key_env']}")
+    if missing:
+        print(f"without a key: {', '.join(missing)} (those jobs fall back or run locally)")
+
+
+if __name__ == "__main__":
+    main()
