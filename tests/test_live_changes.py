@@ -31,7 +31,8 @@ def editable_files(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "CONFIG_PATH", cfg)
     monkeypatch.setattr(settings, "PRODUCTS_PATH", prod)
     monkeypatch.setattr(settings, "KB_DIR", kb)
-    monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
+    for name in ("OPENAI_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY"):
+        monkeypatch.setattr(settings, name, "")
     monkeypatch.setattr(settings, "DEMO_PASSWORD", "pw")
     monkeypatch.setattr(settings, "SCHEDULER_ENABLED", False)
     settings.reload()

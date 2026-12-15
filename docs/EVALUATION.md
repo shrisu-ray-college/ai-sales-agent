@@ -84,7 +84,7 @@ A judge model can be lenient or wrong, so:
 
 ## Results
 
-_Not run yet: needs `OPENAI_API_KEY` (and `GROQ_API_KEY` for the fallback). `sh scripts/finish.sh` runs the baseline, the fallback benchmark and the comparison in one go; paste `evals/results/<baseline run>.md` here._
+_Not run yet with the current providers: needs `GEMINI_API_KEY` (and `GROQ_API_KEY` for the fallback and the outage scenario). `sh scripts/finish.sh`, or the **Evals** GitHub Actions workflow, runs the baseline, the fallback benchmark and the comparison in one go and `scripts/publish_evals.py` places the baseline table here._
 
 ### Before / after
 

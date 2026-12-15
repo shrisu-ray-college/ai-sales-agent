@@ -33,9 +33,11 @@ services:
         value: "1"
       - key: DEMO_PASSWORD
         sync: false
-      - key: OPENAI_API_KEY
+      - key: GEMINI_API_KEY
         sync: false
       - key: GROQ_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
         sync: false
       - key: SMTP_HOST
         sync: false
@@ -61,9 +63,11 @@ services:
         sync: false
       - key: DEMO_PASSWORD
         sync: false
-      - key: OPENAI_API_KEY
+      - key: GEMINI_API_KEY
         sync: false
       - key: GROQ_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
         sync: false
       - key: SMTP_HOST
         sync: false

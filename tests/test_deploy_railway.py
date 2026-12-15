@@ -134,7 +134,7 @@ def run(base, extra_env):
     code = (f"import scripts.deploy_railway as d; import deploy as r; d.API='{base}/graphql/v2'; d.SCHEME='http'; "
             f"r.NEON='{base}/api/v2'; import time; time.sleep=lambda s: None; d.main()")   # deploy_railway puts scripts/ on sys.path
     env = {k: v for k, v in os.environ.items() if k != "DATABASE_URL"}
-    env.update({"RAILWAY_TOKEN": "rt", "NEON_API_KEY": "nk", "DEMO_PASSWORD": "pw", "OPENAI_API_KEY": "ok", "GROQ_API_KEY": "",
+    env.update({"RAILWAY_TOKEN": "rt", "NEON_API_KEY": "nk", "DEMO_PASSWORD": "pw", "GEMINI_API_KEY": "gm", "GROQ_API_KEY": "",
                 "GITHUB_REPOSITORY": "shrisu-ray-college/ai-sales-agent", "WAIT_MINUTES": "1", "PRESEED": "0", **extra_env})
     env = {k: v for k, v in env.items() if v is not None}
     return subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True)

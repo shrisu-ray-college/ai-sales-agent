@@ -127,9 +127,19 @@ def test_low_judge_scores_fail_the_scenario(scripted):
 
 
 def test_fallback_benchmark_routes_agent_to_fallback_model():
+    cfg = runner.settings.config()
     agent_router, sim, judge, name = runner.routers("fallback")
-    assert name == "llama-3.3-70b-versatile" and agent_router.primary["model"] == name
-    assert sim.primary["model"] == "gpt-4o-mini" and judge.primary["model"] == "gpt-4o"
+    assert name == cfg["llm"]["fallback"]["model"] and agent_router.primary["model"] == name
+    assert agent_router.fallback["model"] == cfg["llm"]["primary"]["model"]      # the fallback's own fallback is the primary
+    assert sim.primary["model"] == cfg["evals"]["simulator"]["model"] and judge.primary["model"] == cfg["evals"]["judge"]["model"]
+    # the judge is a different model from both candidates, and the simulator/judge do not move with --model
+    assert judge.primary["model"] not in {cfg["llm"]["primary"]["model"], cfg["llm"]["fallback"]["model"]}
+    cand, sim2, judge2, name2 = runner.routers("gemini:gemini-3.5-flash-lite")
+    assert name2 == "gemini-3.5-flash-lite" and cand.primary == {"provider": "gemini", "model": "gemini-3.5-flash-lite",
+                                                                "reasoning_effort": cfg["llm"]["primary"].get("reasoning_effort")}
+    assert cand.fallback["model"] == cfg["llm"]["fallback"]["model"] and judge2.primary == judge.primary
+    with pytest.raises(SystemExit):
+        runner.routers("nonsense")
 
 
 @pytest.mark.parametrize("expected,got,ok", [

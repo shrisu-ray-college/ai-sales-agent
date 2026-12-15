@@ -4,7 +4,7 @@ About 15 minutes, on the deployed URL. Open three tabs: chat UI (`/`), dashboard
 
 ## Before the demo
 
-- [ ] Both Render services awake: open `/health` and the dashboard 5 minutes early (or keep the cron ping on, see README → Deploy).
+- [ ] Both services awake: open `/health` and the dashboard 5 minutes early (free instances sleep when idle; or keep the cron ping on, see README → Deploy).
 - [ ] Chat UI → **Reset demo** (or `POST /admin/reset?history=true` for a populated dashboard).
 - [ ] "Simulate primary model failure" is off.
 - [ ] `GET /health` shows both API keys set.
@@ -48,7 +48,7 @@ About 15 minutes, on the deployed URL. Open three tabs: chat UI (`/`), dashboard
 
 After editing `config.yaml`, `products.yaml` or `data/kb/*.md`, call `POST /admin/reload` (prices, rules, knowledge base). Scheduler timings need a restart. The first three changes (price, discount rule, new product with a KB section) are rehearsed by `tests/test_live_changes.py`, which runs them through `/admin/reload` exactly as in the demo.
 
-On Render the files come from GitHub: make the change in the repo and push, and Render redeploys in a few minutes. For an instant change during the demo, run the app locally alongside the deployed one.
+The deployed services build from GitHub: make the change in the repo and push, and Railway (or Render) redeploys in a few minutes. For an instant change during the demo, run the app locally alongside the deployed one.
 
 ## Rehearsal: five conversations to type before the day
 

@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Res
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 
-from app import agent, analyzer, clock, followups, importer, ratelimit, report, settings
+from app import agent, analyzer, clock, followups, importer, llm, ratelimit, report, settings
 from app.catalog import sync_products
 from app.db import init_db, session_scope
 from app.leads import cancel_pending_followups
@@ -416,7 +416,8 @@ def health():
                 "payments": count(Payment), "pending_followups": followups.pending_count(s),
                 "clock_offset_hours": clock.offset_hours(), "open_escalations": s.scalar(
                     select(func.count()).select_from(Escalation).where(Escalation.status == "open")),
-                "keys": {"openai": bool(settings.OPENAI_API_KEY), "groq": bool(settings.GROQ_API_KEY)},
+                "keys": llm.key_status(), "models": {"primary": settings.config()["llm"]["primary"]["model"],
+                                                    "fallback": settings.config()["llm"]["fallback"]["model"]},
                 "prompt_version": PROMPT_VERSION}
 
 

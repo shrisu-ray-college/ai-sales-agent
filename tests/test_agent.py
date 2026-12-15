@@ -135,17 +135,85 @@ def test_router_retries_then_falls_back(s, monkeypatch):
     monkeypatch.setattr(llm.time, "sleep", lambda _: None)
     seen = []
 
+    cfg = llm.settings.config()["llm"]
+    primary, fallback = cfg["primary"]["provider"], cfg["fallback"]["provider"]
+    assert primary != fallback                       # the fallback is on another provider (D-04)
+
     def fake_call(self, session, target, *a):
         seen.append(target["provider"])
-        if target["provider"] == "openai":
+        if target["provider"] == primary:
             raise RuntimeError("503 from provider")
         return llm.LLMResult(content="hello", model=target["model"])
 
     monkeypatch.setattr(llm.Router, "_call", fake_call)
     res = llm.Router().chat(s, [{"role": "user", "content": "hi"}], purpose="chat")
     assert res.used_fallback and res.content == "hello"
-    assert seen == ["openai", "openai", "openai", "groq"]
+    assert seen == [primary, primary, primary, fallback]
     assert s.scalar(select(func.count()).select_from(LLMCall).where(LLMCall.ok.is_(False))) == 3
+
+
+class _RateLimited(Exception):
+    """Shaped like openai.RateLimitError: status_code, response.headers, body."""
+    status_code = 429
+
+    def __init__(self, retry_after=None, body=None):
+        super().__init__("429 Too Many Requests")
+        self.response = type("R", (), {"headers": {"retry-after": retry_after} if retry_after else {}})()
+        self.body = body
+
+
+def test_router_waits_out_a_short_rate_limit_before_falling_back(s, monkeypatch):
+    slept, calls = [], []
+    monkeypatch.setattr(llm.time, "sleep", lambda n: slept.append(n))
+
+    def fake_call(self, session, target, *a):
+        calls.append(target["model"])
+        if len(calls) == 1:
+            raise _RateLimited(retry_after="7")
+        return llm.LLMResult(content="ok", model=target["model"])
+
+    monkeypatch.setattr(llm.Router, "_call", fake_call)
+    res = llm.Router(primary={"provider": "gemini", "model": "m1"}, fallback={"provider": "groq", "model": "m2"}).chat(
+        s, [{"role": "user", "content": "hi"}], purpose="chat")
+    assert not res.used_fallback and calls == ["m1", "m1"] and slept == [7.5]
+
+
+def test_router_switches_at_once_when_the_wait_is_long(s, monkeypatch):
+    """A daily quota (Retry-After of an hour, or Gemini's retryDelay) is not worth waiting for."""
+    slept, calls = [], []
+    monkeypatch.setattr(llm.time, "sleep", lambda n: slept.append(n))
+
+    def fake_call(self, session, target, *a):
+        calls.append(target["model"])
+        if target["model"] == "m1":
+            raise _RateLimited(body={"error": {"details": [{"retryDelay": "3600s"}]}})
+        return llm.LLMResult(content="ok", model=target["model"])
+
+    monkeypatch.setattr(llm.Router, "_call", fake_call)
+    res = llm.Router(primary={"provider": "gemini", "model": "m1"}, fallback={"provider": "groq", "model": "m2"}).chat(
+        s, [{"role": "user", "content": "hi"}], purpose="chat")
+    assert res.used_fallback and calls == ["m1", "m1", "m1", "m2"]
+    assert all(n < 5 for n in slept)                 # only the normal backoff, never the hour
+
+
+def test_retry_after_parsing():
+    assert llm._retry_after(_RateLimited(retry_after="12")) == 12.0
+    assert llm._retry_after(_RateLimited(body="{'error': {'details': [{'retryDelay': '42.5s'}]}}")) == 42.5
+    assert llm._retry_after(_RateLimited()) == 20.0            # a 429 without a hint: a short default wait
+    assert llm._retry_after(RuntimeError("503")) is None
+
+
+def test_providers_come_from_config_and_builtins(monkeypatch):
+    assert llm.provider("groq")["base_url"].startswith("https://api.groq.com") and llm.provider("groq")["key_env"] == "GROQ_API_KEY"
+    assert llm.provider("gemini")["base_url"].startswith("https://generativelanguage.googleapis.com")
+    assert llm.provider("openai")["base_url"] is None
+    assert llm.provider("acme") == {"base_url": None, "key_env": "ACME_API_KEY"}    # unknown name: conventional env var
+    monkeypatch.setenv("ACME_API_KEY", "k")
+    assert llm._api_key("acme") == "k"
+    monkeypatch.setattr(llm.settings, "GEMINI_API_KEY", "g")
+    monkeypatch.setattr(llm.settings, "GROQ_API_KEY", "")
+    status = llm.key_status()
+    assert status["gemini"] is True and status["groq"] is False
 
 
 def test_failure_injection_skips_primary_immediately(s, monkeypatch):
@@ -191,8 +259,8 @@ def test_tool_failure_is_returned_to_model_not_raised(s, monkeypatch):
 
 def test_prompt_version_is_stored_on_chat_calls(s, monkeypatch):
     from app.prompts import PROMPT_VERSION
-    monkeypatch.setattr(llm.settings, "OPENAI_API_KEY", "")     # no network: "missing API key" fails fast
-    monkeypatch.setattr(llm.settings, "GROQ_API_KEY", "")
+    for name in ("OPENAI_API_KEY", "GROQ_API_KEY", "GEMINI_API_KEY"):   # no network: "missing API key" fails fast
+        monkeypatch.setattr(llm.settings, name, "")
     assert PROMPT_VERSION.startswith("p-") and len(PROMPT_VERSION) == 10
     r = FakeRouter([say("Hello! What is your fitness goal?")])
     out = agent.handle_message(s, lead_id(s), "hi", router=r)
@@ -203,3 +271,31 @@ def test_prompt_version_is_stored_on_chat_calls(s, monkeypatch):
             s, [{"role": "user", "content": "x"}], purpose="chat", prompt_version=PROMPT_VERSION)
     rows = list(s.scalars(select(LLMCall).where(LLMCall.purpose == "chat")))
     assert rows and all(c.prompt_version == PROMPT_VERSION for c in rows)
+
+
+def test_call_sends_provider_base_url_and_reasoning_effort(s, monkeypatch):
+    """The request is shaped from the target: provider base URL, per-target temperature and reasoning effort."""
+    seen = {}
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            seen.update(kwargs)
+            usage = type("U", (), {"prompt_tokens": 10, "completion_tokens": 5})()
+            msg = type("M", (), {"content": "hi", "tool_calls": None})()
+            return type("Resp", (), {"usage": usage, "choices": [type("C", (), {"message": msg})()]})()
+
+    class FakeOpenAI:
+        def __init__(self, **kwargs):
+            seen["client"] = kwargs
+            self.chat = type("Chat", (), {"completions": FakeCompletions()})()
+
+    import openai
+    monkeypatch.setattr(openai, "OpenAI", FakeOpenAI)
+    monkeypatch.setattr(llm.settings, "GROQ_API_KEY", "gk")
+    target = {"provider": "groq", "model": "openai/gpt-oss-120b", "reasoning_effort": "low", "temperature": 0.7}
+    res = llm.Router(primary=target, fallback=target).chat(s, [{"role": "user", "content": "hi"}], purpose="chat")
+    assert res.content == "hi" and res.model == "openai/gpt-oss-120b"
+    assert seen["client"]["base_url"] == "https://api.groq.com/openai/v1" and seen["client"]["api_key"] == "gk"
+    assert seen["temperature"] == 0.7 and seen["extra_body"] == {"reasoning_effort": "low"}
+    row = s.scalar(select(LLMCall).where(LLMCall.model == "openai/gpt-oss-120b"))
+    assert row.ok and row.input_tokens == 10 and row.cost_usd > 0          # priced from config.yaml

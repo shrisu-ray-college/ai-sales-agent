@@ -9,7 +9,7 @@ Environment:
   RAILWAY_TOKEN        railway.com/account/tokens → account token ("No workspace")  (required)
   NEON_API_KEY         Neon → Account settings → API keys        (required unless DATABASE_URL is set)
   DATABASE_URL         use an existing Postgres instead of creating one on Neon
-  OPENAI_API_KEY, GROQ_API_KEY                 (passed to the services; chat needs at least one)
+  GEMINI_API_KEY, GROQ_API_KEY, OPENAI_API_KEY, NVIDIA_API_KEY (passed to the services; chat needs the primary's)
   DEMO_PASSWORD        basic-auth password; when unset the one already on the service is kept,
                        or a random one is generated and left ONLY in the service's Railway variables
   REPO                 github owner/name the services build from; default: $GITHUB_REPOSITORY
@@ -318,7 +318,8 @@ def main():
         preseed(database_url)
 
     common = {"DATABASE_URL": database_url, "DEMO_PASSWORD": password, "PYTHONUNBUFFERED": "1",
-              "OPENAI_API_KEY": env("OPENAI_API_KEY", ""), "GROQ_API_KEY": env("GROQ_API_KEY", "")}
+              "GEMINI_API_KEY": env("GEMINI_API_KEY", ""), "GROQ_API_KEY": env("GROQ_API_KEY", ""),
+              "OPENAI_API_KEY": env("OPENAI_API_KEY", ""), "NVIDIA_API_KEY": env("NVIDIA_API_KEY", "")}
     specs = [
         ("api", {**common, "APP_ROLE": "api", "SEED_IF_EMPTY": "1", "SEED_HISTORY": "1"}, "/health"),
         ("dashboard", {**common, "APP_ROLE": "dashboard", "SCHEDULER_ENABLED": "0"}, "/_stcore/health"),

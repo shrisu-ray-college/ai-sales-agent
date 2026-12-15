@@ -1,8 +1,8 @@
 """Knowledge base: markdown files in data/kb -> chunks -> embeddings -> kb_chunks.
 
-Each "## " section of a markdown file is one chunk. Embeddings come from OpenAI
-when OPENAI_API_KEY is set; otherwise a local hashing embedding is used so the
-app still works offline (lower quality, fine for a demo KB of a few dozen chunks).
+Each "## " section of a markdown file is one chunk. Embeddings come from the provider
+in config.yaml -> embeddings when its key is set; otherwise a local hashing embedding
+is used so the app still works offline (lower quality, fine for a demo KB of a few dozen chunks).
 
 The embeddings provider is never allowed to take the agent down: if it fails while
 loading, the KB is embedded locally (and re-embedded on the next /admin/reload); if
@@ -38,15 +38,27 @@ def _local_embed(text: str, dim: int) -> list[float]:
     return [v / norm for v in vec]
 
 
+def _fit(vec: list[float], dim: int) -> list[float]:
+    """Truncate (and re-normalise) or zero-pad a provider vector to the column width."""
+    if len(vec) == dim:
+        return vec
+    vec = vec[:dim] + [0.0] * (dim - len(vec))
+    norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+    return [v / norm for v in vec]
+
+
 def embed(texts: list[str], session: Session | None = None) -> tuple[list[list[float]], str]:
+    from app import llm
+
     cfg = settings.config()["embeddings"]
     dim = cfg["dim"]
-    if not settings.OPENAI_API_KEY:
+    key = settings.api_key(llm.provider(cfg["provider"])["key_env"])
+    if not key:
         return [_local_embed(t, dim) for t in texts], LOCAL_MODEL
 
     from openai import OpenAI
 
-    client = OpenAI(api_key=settings.OPENAI_API_KEY)
+    client = OpenAI(api_key=key, base_url=llm.provider(cfg["provider"])["base_url"], max_retries=1)
     start = time.perf_counter()
     resp = client.embeddings.create(model=cfg["model"], input=texts)
     if session is not None:
@@ -57,7 +69,7 @@ def embed(texts: list[str], session: Session | None = None) -> tuple[list[list[f
             latency_ms=int((time.perf_counter() - start) * 1000),
             cost_usd=tokens * price / 1_000_000,
         ))
-    return [d.embedding for d in resp.data], cfg["model"]
+    return [_fit(d.embedding, dim) for d in resp.data], cfg["model"]
 
 
 def load_kb(session: Session) -> int:

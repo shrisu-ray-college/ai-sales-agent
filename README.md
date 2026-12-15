@@ -45,8 +45,8 @@ The work is repetitive, text-based and rule-bound, which is where a model with t
 flowchart LR
     Lead[Lead] --> Chat[Chat UI / API]
     Chat --> Agent[Agent loop<br/>rules · slots · tools · price check]
-    Agent --> Router[Router] --> M1[(GPT-4o-mini)]
-    Router -.fallback.-> M2[(Llama 3.3 70B · Groq)]
+    Agent --> Router[Router] --> M1[(Gemini 3.8 Flash)]
+    Router -.fallback.-> M2[(GPT-OSS 120B · Groq)]
     Agent --> DB[(Postgres + pgvector)]
     Sched[Scheduler] --> FU[Follow-ups] --> Gate[Opt-out gate] --> Out[Outbox / test inbox]
     Sched --> Rep[Daily report]
@@ -59,14 +59,14 @@ Full diagrams, the life of a message and the data model: [docs/ARCHITECTURE.md](
 
 | Job | Model | Why |
 |---|---|---|
-| Conversation + tools | GPT-4o-mini | Reliable tool calling, fast, a fraction of flagship cost; rules are enforced in code anyway |
-| Fallback | Llama 3.3 70B on Groq | Different provider survives an outage; very fast |
-| Embeddings | text-embedding-3-small | Cheap; small knowledge base |
-| Slots, sentiment, summaries | GPT-4o-mini, JSON output | No labelled data yet for a classifier |
+| Conversation + tools | Gemini 3.8 Flash (Google AI Studio) | Reliable tool calling, fast, free tier with no card; rules are enforced in code anyway |
+| Fallback | GPT-OSS 120B on Groq | Different provider survives an outage or an exhausted quota; very fast |
+| Embeddings | gemini-embedding-001 | Same key as the primary; small knowledge base; local hashing fallback offline |
+| Slots, sentiment, summaries | Gemini 3.8 Flash, JSON output | No labelled data yet for a classifier |
 | Lead score | Rules (0–100) | No conversion history yet; explainable |
-| Eval judge | GPT-4o | Stronger than the model it grades |
+| Eval simulator / judge | Gemini 3.5 Flash-Lite / Gemini 4 Hydrogen | Cheapest consistent customer; strongest free model as judge, different from both agent candidates |
 
-Alternatives, trade-offs and the primary-vs-fallback benchmark: [docs/MODELS.md](docs/MODELS.md).
+Every model is on a free tier that needs no payment card; prices in `config.yaml` are the paid list prices, so the unit economics show the cost at scale. Any OpenAI-compatible provider can be swapped in from `config.yaml`. Alternatives, the December 2026 provider change and the primary-vs-fallback benchmark: [docs/MODELS.md](docs/MODELS.md).
 
 ## Evaluation
 
@@ -86,7 +86,7 @@ Cost per conversation and per conversion measured from `llm_calls`, compared wit
 
 ```bash
 uv venv .venv && uv pip install -r requirements.txt   # or: python -m venv .venv && pip install -r requirements.txt
-cp .env.example .env                                    # add OPENAI_API_KEY and GROQ_API_KEY
+cp .env.example .env                                    # add GEMINI_API_KEY (and GROQ_API_KEY for the fallback)
 python seed.py --history                                # schema, products, 30 leads, KB, 14 days of generated history
 uvicorn app.main:app --reload                           # chat UI at http://localhost:8000/
 streamlit run dashboard.py                              # dashboard at http://localhost:8501/
@@ -95,7 +95,7 @@ pytest -q
 
 Without API keys everything still runs: the agent answers with its holding reply and escalates, which is the outage path.
 
-With keys, `scripts/finish.sh` runs everything that needs a model in one go (baseline evals, fallback benchmark, comparison, judge review of real chats, unit economics, a daily report) and prints what to paste into the docs.
+With keys, `scripts/finish.sh` runs everything that needs a model in one go (baseline evals, fallback benchmark, comparison, judge review of real chats, unit economics, a daily report) and `scripts/publish_evals.py` folds the results into the docs. The **Evals** GitHub Actions workflow does the same on a runner with the repository's secrets and commits the results back (`gh workflow run evals.yml --ref main -f mode=full`).
 
 The tests use in-memory SQLite. To run the same suite on Postgres (what the deploy uses), point it at a scratch database that has the `vector` extension available:
 
@@ -115,7 +115,7 @@ Railway's Free plan ($0, no payment method, $5 of usage a month, services sleep 
 
 1. Sign in at [railway.com](https://railway.com) with GitHub. Click **New Project → GitHub Repo → Configure GitHub App** and give Railway access to this repository (you can stop there; the workflow creates the project).
 2. Create an **account token** at railway.com/account/tokens (workspace: *No workspace*).
-3. Add repository secrets (Settings → Secrets and variables → Actions): `RAILWAY_TOKEN`, `NEON_API_KEY` (Neon → Account settings → API keys, personal key), and the model keys `OPENAI_API_KEY` / `GROQ_API_KEY`. `DEMO_PASSWORD` is optional: when absent, a random one is generated on the first run and kept on the services (read it under the `api` service → Variables).
+3. Add repository secrets (Settings → Secrets and variables → Actions): `RAILWAY_TOKEN`, `NEON_API_KEY` (Neon → Account settings → API keys, personal key), and the model keys `GEMINI_API_KEY` (aistudio.google.com/apikey) and `GROQ_API_KEY` (console.groq.com/keys), both free with no card. `DEMO_PASSWORD` is optional: when absent, a random one is generated on the first run and kept on the services (read it under the `api` service → Variables).
 4. Run the **Deploy to Railway** workflow (Actions tab, or `gh workflow run deploy-railway.yml --ref main`).
 
 The workflow creates the Neon project in Singapore, seeds it with the demo data, creates the Railway project `sales-agent` with the `api` and `dashboard` services (Dockerfile build, health checks, variables, `*.up.railway.app` domains), waits for the deployments and prints the two URLs in its summary. Re-running it updates the variables and the branch and redeploys; it never reseeds a database that already has leads. The same script runs from a laptop: `python scripts/deploy_railway.py` with the variables listed at the top of the file.
@@ -140,7 +140,7 @@ Render asks for a payment card before it creates any service, free ones included
 | `DATABASE_URL` | the Neon connection string |
 | `SEED_IF_EMPTY`, `SEED_HISTORY` | `1`, `1` (seed demo data with history on the first start) |
 | `DEMO_PASSWORD` | the password for every page |
-| `OPENAI_API_KEY`, `GROQ_API_KEY` | model keys |
+| `GEMINI_API_KEY`, `GROQ_API_KEY` | model keys (primary and fallback provider in `config.yaml`) |
 | `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `TEST_INBOX` | optional, real email to a test inbox only |
 
 Deploy, then open `/health`: it should show 16 products, 150 leads and both keys `true`. The first start takes a minute longer because it seeds and embeds the knowledge base. If a key is wrong the service still starts (the KB is embedded locally and re-embedded on the next `/admin/reload`), and `/health` shows what is missing.

@@ -78,26 +78,48 @@ rate_limit:
   chat_total_per_minute: 60
 
 llm:
+  # Any OpenAI-compatible endpoint. key_env names the environment variable that holds the key. The built-ins
+  # (openai, groq, gemini, nvidia) are in app/llm.py; add or override here.
+  providers:
+    gemini: {base_url: "https://generativelanguage.googleapis.com/v1beta/openai/", key_env: GEMINI_API_KEY}
+    groq: {base_url: "https://api.groq.com/openai/v1", key_env: GROQ_API_KEY}
+    openai: {base_url: null, key_env: OPENAI_API_KEY}
+  # Primary and fallback are on different providers, so one provider's outage (or exhausted quota) does not take
+  # the chat down. Both have a free tier with no card (docs/MODELS.md); reasoning_effort keeps replies fast.
   primary:
-    provider: openai
-    model: gpt-4o-mini
+    provider: gemini
+    model: gemini-3.8-flash
+    reasoning_effort: low
+    temperature: 1.0          # Google's recommendation for Gemini 3+; other models use 0.3
   fallback:
     provider: groq
-    model: llama-3.3-70b-versatile
+    model: openai/gpt-oss-120b
+    reasoning_effort: low
   max_retries: 2
-  timeout_seconds: 30
+  # A 429 whose Retry-After is at most this many seconds is waited out (up to rate_limit_max_waits times per
+  # call) before the fallback is used; a longer one (daily quota) switches at once. Evals raise both, because
+  # there the model under test matters more than a quick reply.
+  rate_limit_wait_seconds: 30
+  rate_limit_max_waits: 3
+  timeout_seconds: 45
   max_tool_rounds: 5
-  # USD per 1M tokens, used for llm_calls.cost_usd
+  # USD per 1M tokens at the provider's paid list price (Dec 2026), used for llm_calls.cost_usd and the unit
+  # economics. The free tiers used for the demo bill nothing; the numbers show what the same traffic costs at scale.
   pricing_per_million:
+    gemini-3.8-flash: {input: 0.75, output: 3.75}        # 1.50 / 7.50 from 1 Jan 2027
+    gemini-3.5-flash-lite: {input: 0.30, output: 2.50}
+    gemini-4-hydrogen: {input: 1.50, output: 7.50}
+    gemini-embedding-001: {input: 0.15, output: 0.0}
+    openai/gpt-oss-120b: {input: 0.33, output: 0.71}     # Groq
+    openai/gpt-oss-20b: {input: 0.17, output: 0.36}      # Groq
     gpt-4o-mini: {input: 0.15, output: 0.60}
-    llama-3.3-70b-versatile: {input: 0.59, output: 0.79}
     gpt-4o: {input: 2.50, output: 10.00}
     text-embedding-3-small: {input: 0.02, output: 0.0}
 
 embeddings:
-  provider: openai          # falls back to local hashing embeddings when no OPENAI_API_KEY
-  model: text-embedding-3-small
-  dim: 1536
+  provider: gemini          # any provider above; falls back to local hashing embeddings without a key
+  model: gemini-embedding-001
+  dim: 1536                 # vectors longer than this are truncated and re-normalised (Matryoshka models allow it)
 
 memory:
   last_n_messages: 12
@@ -108,9 +130,10 @@ reports:
   daily_hour_ist: 21
 
 evals:
-  # The simulated customer and the judge are fixed, whichever model is under test.
-  simulator: {provider: openai, model: gpt-4o-mini}
-  judge: {provider: openai, model: gpt-4o}
+  # The simulated customer and the judge are fixed, whichever model is under test. The judge is the strongest
+  # free model and a different model from either agent candidate; the simulator is the cheapest.
+  simulator: {provider: gemini, model: gemini-3.5-flash-lite, reasoning_effort: low, temperature: 1.0}
+  judge: {provider: gemini, model: gemini-4-hydrogen, temperature: 1.0}
   max_turns: 8
   # A scenario passes when every hard check passes and the judge scores are at least this.
   min_judge_score: 3

@@ -1,7 +1,8 @@
 # Runs the evaluation suite with real models on GitHub's runners and commits the results back to the
 # branch it ran on: docs/EVALUATION.md (Results, Before / after), docs/MODELS.md (Benchmark),
 # docs/UNIT_ECONOMICS.md (measured block), evals/published/ and reports/sample_report.md.
-# Needs the OPENAI_API_KEY secret (and GROQ_API_KEY for the fallback benchmark and the outage scenario).
+# Needs the key of the primary provider in config.yaml (GEMINI_API_KEY) and, for the fallback benchmark and
+# the outage scenario, the fallback's (GROQ_API_KEY); OPENAI_API_KEY and NVIDIA_API_KEY are passed if present.
 name: Evals
 
 on:
@@ -14,6 +15,10 @@ on:
         default: full
       label:
         description: Label for a rerun, e.g. after-price-fix
+        required: false
+        default: ""
+      candidate:
+        description: Optional third model to benchmark against the baseline, as provider:model (e.g. gemini:gemini-3.5-flash-lite)
         required: false
         default: ""
 
@@ -36,8 +41,11 @@ jobs:
         run: python seed.py --history
       - name: Run the suite, the fallback benchmark, the comparison, unit economics and a daily report
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          CANDIDATE: ${{ inputs.candidate }}
           PYTHONUNBUFFERED: "1"
         run: |
           case "${{ inputs.mode }}" in

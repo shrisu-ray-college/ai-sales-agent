@@ -14,9 +14,9 @@ def scratch(tmp_path):
         shutil.copytree(ROOT / d, tmp_path / d, ignore=shutil.ignore_patterns("daily_*"))
     res = tmp_path / "evals" / "results"
     res.mkdir(parents=True)
-    for i, (label, model) in enumerate([("baseline", "gpt-4o-mini"), ("fallback", "llama-3.3-70b-versatile")]):
+    for i, (label, model) in enumerate([("baseline", "gemini-3.8-flash"), ("fallback", "openai/gpt-oss-120b")]):
         rid = f"20261215-10000{i}-ab{i}{i}"
-        run = {"run_id": rid, "label": label, "model": model, "prompt_version": "p-2ed38cff", "metrics": {"pass_rate": 0.9 - i / 10},
+        run = {"run_id": rid, "label": label, "model": model, "prompt_version": "p-2ed38cff", "metrics": {"pass_rate": 0.9 - i / 10, "judged_scenarios": "1/1"},
                "results": [{"scenario": "ready_buyer", "passed": True, "turns": 6, "failures": []}]}
         (res / f"{rid}.json").write_text(json.dumps(run))
         (res / f"{rid}.md").write_text(f"# Eval run {rid} · {label}\n\nAgent model: {model}\n\n| Metric | Value |\n|---|---|\n| Pass rate | {run['metrics']['pass_rate']} |\n")
@@ -44,9 +44,9 @@ def test_placeholders_become_results_and_reruns_replace_them(tmp_path):
         "baseline.md", "baseline.json", "fallback.md", "fallback.json", "compare_baseline_fallback.md", "compare_baseline_after-fix.md"}
     # a second publish with new numbers replaces, never duplicates
     res = root / "evals" / "results"
-    (res / "20261215-110000-cd00.json").write_text(json.dumps({"run_id": "20261215-110000-cd00", "label": "baseline", "model": "gpt-4o-mini",
-                                                               "prompt_version": "p-2ed38cff", "metrics": {}, "results": []}))
-    (res / "20261215-110000-cd00.md").write_text("# Eval run 20261215-110000-cd00 · baseline\n\nAgent model: gpt-4o-mini\n\n| Pass rate | 1.0 |\n")
+    (res / "20261215-110000-cd00.json").write_text(json.dumps({"run_id": "20261215-110000-cd00", "label": "baseline", "model": "gemini-3.8-flash",
+                                                               "prompt_version": "p-2ed38cff", "metrics": {"judged_scenarios": "1/1"}, "results": []}))
+    (res / "20261215-110000-cd00.md").write_text("# Eval run 20261215-110000-cd00 · baseline\n\nAgent model: gemini-3.8-flash\n\n| Pass rate | 1.0 |\n")
     assert run(root).returncode == 0
     ev2 = (root / "docs" / "EVALUATION.md").read_text()
     assert ev2.count("<!-- results:begin -->") == 2 and "cd00" in ev2 and "ab00" not in ev2

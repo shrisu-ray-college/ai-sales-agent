@@ -21,7 +21,7 @@ Cost: two places to read when changing a rule (prompt for wording, config for th
 
 ### D-04: The fallback model is on a different provider
 Situation: a provider outage should not take the sales channel down with it.
-Decision: primary on OpenAI (GPT-4o-mini), fallback on Groq (Llama 3.3 70B). The router retries the primary, then switches; every attempt is logged.
+Decision: primary on one provider, fallback on another (since D-35: Gemini 3.8 Flash on Google AI Studio, GPT-OSS 120B on Groq; before: GPT-4o-mini and Llama 3.3 70B). The router retries the primary, waits out a short rate limit, then switches; every attempt is logged.
 Cost: two API keys, and tool-calling behaviour that differs slightly between the two, which the eval benchmark measures.
 
 ### D-05: Rule-based lead score first, ML later
@@ -50,7 +50,7 @@ Cost: a rename, drop or type change still needs a reset.
 
 ### D-10: Local hashing embeddings when there is no API key
 Situation: the app and the tests must run offline.
-Decision: with no `OPENAI_API_KEY` (or when the provider fails during seeding), a deterministic hashing embedding is used. Each chunk stores which model embedded it so the two are never compared with each other; when the query embedding fails, search falls back to keywords.
+Decision: with no key for the embeddings provider (or when the provider fails during seeding), a deterministic hashing embedding is used. Each chunk stores which model embedded it so the two are never compared with each other; when the query embedding fails, search falls back to keywords.
 Cost: weaker retrieval without a key.
 
 ### D-11: Escalation is a queue entry, not a lead status
@@ -117,7 +117,7 @@ Decision: prices, tool use, escalation, opt-out, qualification, language and fai
 
 ### D-25: Fixed simulator and a stronger judge
 Situation: comparing models or prompt versions needs everything else held constant.
-Decision: the simulated customer (GPT-4o-mini) and the judge (GPT-4o) do not change with the model under test, and the judge is stronger than the agent model.
+Decision: the simulated customer (Gemini 3.5 Flash-Lite) and the judge (Gemini 4 Hydrogen) do not change with the model under test, and the judge is stronger than, and different from, either agent candidate.
 Cost: the judge is the most expensive call in a run, so runs are on demand rather than on every commit.
 
 ### D-26: One review queue for eval failures and real conversations
@@ -131,7 +131,7 @@ Cost: one shared secret and no roles; enough for a demo, not for production.
 
 ### D-28: One image, two roles, one blueprint, external database
 Situation: the API and dashboard share all code and one database; free hosting is enough for the demo.
-Decision: one Docker image; `APP_ROLE` picks uvicorn or Streamlit. `render.yaml` defines both services; the database is a free Neon Postgres in the same region, entered as `DATABASE_URL` (Render's own Postgres is kept as a commented alternative). An empty database is seeded on first start.
+Decision: one Docker image; `APP_ROLE` picks uvicorn or Streamlit. The host is whichever free Docker platform the account can use without a payment card: Railway's free plan today (`scripts/deploy_railway.py`), Render via `render.yaml` / `scripts/deploy.py` when a card is on file. The database is a free Neon Postgres in the same region, entered as `DATABASE_URL`. An empty database is seeded once, by the deploy workflow or by the API on first start.
 Cost: free instances sleep, which pauses the in-process scheduler; a free cron ping keeps them awake during the evaluation window (README → Deploy).
 
 ### D-29: Tool schemas are built from the catalogue
@@ -158,9 +158,14 @@ Cost: the id says nothing about *what* changed, so the run label (`--label after
 ### D-33: An in-memory sliding-window rate limit, not a gateway
 Situation: a public demo URL with a shared password needs a ceiling on model spend.
 Decision: `/chat` allows 12 messages per lead and 60 in total per minute (`config.yaml` → `rate_limit`), tracked in process memory, answered with 429 and `Retry-After`. No extra service.
-Cost: the limits are per process, so a scaled-out deployment multiplies them, and a restart forgets them; both are fine for one Render instance. Redis or the platform's rate limiting is the upgrade path.
+Cost: the limits are per process, so a scaled-out deployment multiplies them, and a restart forgets them; both are fine for one instance of the API. Redis or the platform's rate limiting is the upgrade path.
 
 ### D-34: Additive column migration at start-up instead of Alembic
 Situation: adding `prompt_version` broke an already-seeded Postgres database, which is exactly what a redeploy against Neon would do.
 Decision: after `create_all`, `init_db()` adds any column the models have and the database lacks (nullable, no default). That covers the one schema change this project actually makes, a new column, without a migration tool.
 Cost: renames, drops and type changes are out of scope; they need `python seed.py` (reset) or Alembic.
+
+### D-35: Every model on a no-card free tier, providers declared in config
+Situation: the first full eval run (15 Dec 2026) failed on both providers at once: the OpenAI account had no credits (and a top-up needs a card this project does not have), and Groq had retired `llama-3.3-70b-versatile` for free keys in August.
+Decision: the router takes any OpenAI-compatible endpoint from `config.yaml` → `llm.providers` (base URL + key variable). Primary moves to Gemini 3.8 Flash (Google AI Studio), fallback to GPT-OSS 120B on Groq, embeddings to `gemini-embedding-001`, simulator and judge to Gemini 3.5 Flash-Lite and Gemini 4 Hydrogen; all have free tiers with no payment method and the two agent models stay on different providers. A 429 with a short `Retry-After` is waited out before the fallback is used; a daily-quota 429 switches at once. Prices in config stay the paid list prices.
+Cost: free tiers are rate-limited, so a full eval run is slow and the fallback benchmark may need `--quick`; the judge shares a vendor with the primary (self-preference risk, mitigated by the hard checks and the human audit); free-tier prompts may be used by Google to improve its products, acceptable only because every lead here is synthetic.

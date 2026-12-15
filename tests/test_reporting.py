@@ -57,9 +57,9 @@ def data(s):
     s.add(Payment(lead_id=b.id, conversation_id=cb.id, plan="elite", duration_months=12, list_price=24999,
                   amount=24999, token="t1", status="paid", paid_at=utcnow()))
     add_lead(s, "wfh", "new", source="instagram_ad")
-    s.add_all([LLMCall(purpose="chat", model="gpt-4o-mini", ok=False, error="boom"),
-               LLMCall(purpose="chat", model="llama-3.3-70b-versatile", ok=True, latency_ms=400, cost_usd=0.001),
-               LLMCall(purpose="chat", model="gpt-4o-mini", ok=True, latency_ms=200, cost_usd=0.0005)])
+    s.add_all([LLMCall(purpose="chat", model="gemini-3.8-flash", ok=False, error="boom"),
+               LLMCall(purpose="chat", model="openai/gpt-oss-120b", ok=True, latency_ms=400, cost_usd=0.001),
+               LLMCall(purpose="chat", model="gemini-3.8-flash", ok=True, latency_ms=200, cost_usd=0.0005)])
     s.flush()
 
 
