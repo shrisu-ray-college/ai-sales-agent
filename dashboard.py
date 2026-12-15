@@ -240,63 +240,67 @@ with tabs[5]:
     with session_scope() as s:
         leads = list(s.execute(select(Lead.id, Lead.name, Lead.status, Lead.segment).order_by(Lead.id)))
     labels = {f"#{i} {n} · {seg} · {st_}": i for i, n, st_, seg in leads}
-    pick = st.selectbox("Lead", list(labels))
-    lead_id = labels[pick]
-    with session_scope() as s:
-        lead = s.get(Lead, lead_id)
-        a, b = st.columns([1, 2])
-        with a:
-            st.metric("Status", lead.status)
-            st.metric("Score", lead.score)
-            st.write(f"**City** {lead.city} · **Source** {lead.source} · **Preferred** {lead.preferred_channel}")
-            st.write(f"**Consent** {', '.join(lead.consent_channels or [])}"
-                     + (f" · **Opted out** {clock.aware(lead.opted_out_at):%d %b %H:%M}" if lead.opted_out_at else ""))
-            st.json({k: v for k, v in (lead.profile_json or {}).items() if not k.startswith("_")})
-            trial_rows = list(s.scalars(select(Trial).where(Trial.lead_id == lead_id).order_by(Trial.id)))
-            trials = [{"id": t.id, "slot": t.slot, "centre": t.centre_area, "status": t.status,
-                       "outcome at": t.outcome_at.strftime("%d %b %H:%M") if t.outcome_at else ""} for t in trial_rows]
-            pays = [{"plan": p.plan, "months": p.duration_months, "amount": p.amount, "discount %": p.discount_pct, "status": p.status}
-                    for p in s.scalars(select(Payment).where(Payment.lead_id == lead_id))]
-            if trials:
-                st.write("**Trials**"); table(trials)
-                open_trials = [t for t in trial_rows if t.status == "booked"]
-                if open_trials:
-                    tc1, tc2, tc3 = st.columns([2, 1, 1])
-                    pick = tc1.selectbox("Booked trial", open_trials, format_func=lambda t: f"#{t.id} {t.slot}", key="trial_pick")
-                    if tc2.button("Attended", key="trial_attended"):
-                        fu = followups.set_trial_outcome(s, pick, "attended"); s.commit()
-                        st.success(f"Marked attended; follow-up '{fu.reason}' due {fu.due_at:%d %b %H:%M}" if fu else "Marked attended"); st.rerun()
-                    if tc3.button("No-show", key="trial_no_show"):
-                        fu = followups.set_trial_outcome(s, pick, "no_show"); s.commit()
-                        st.success(f"Marked no-show; rebook follow-up due {fu.due_at:%d %b %H:%M}" if fu else "Marked no-show"); st.rerun()
-            if pays:
-                st.write("**Payments**"); table(pays)
-        with b:
-            for conv in s.scalars(select(Conversation).where(Conversation.lead_id == lead_id).order_by(Conversation.started_at.desc())):
-                title = f"Conversation {conv.id} · {clock.aware(conv.started_at):%d %b %H:%M} · {conv.disposition or 'open'}"
-                with st.expander(title, expanded=conv.ended_at is None):
-                    if conv.summary:
-                        st.write(f"**Summary** {conv.summary}")
-                        st.caption(f"intent {conv.intent} · sentiment {conv.sentiment} · objections {', '.join(conv.objections or []) or 'none'}"
-                                   f" · next action {conv.next_action}")
-                    for m in s.scalars(select(Message).where(Message.conversation_id == conv.id).order_by(Message.id)):
-                        if m.role == "tool":
-                            st.caption(f"tool **{m.tool_name}** {m.tool_args} → {(m.content or '')[:300]}")
-                        else:
-                            st.markdown(f"**{'Lead' if m.role == 'user' else 'Agent'}:** {m.content}")
-                    calls = [{"purpose": c.purpose, "model": c.model, "prompt": c.prompt_version, "ok": c.ok, "tokens in": c.input_tokens,
-                              "tokens out": c.output_tokens, "ms": c.latency_ms, "error": c.error}
-                             for c in s.scalars(select(LLMCall).where(LLMCall.conversation_id == conv.id).order_by(LLMCall.id))]
-                    if calls:
-                        st.write("Model calls"); table(calls)
-            fus = [{"attempt": f.attempt_no, "status": f.status, "channel": f.channel, "due": clock.aware(f.due_at),
-                    "stopped": (f.context_json or {}).get("stopped")} for f in s.scalars(select(Followup).where(Followup.lead_id == lead_id).order_by(Followup.id))]
-            sent = [{"at": clock.aware(o.created_at), "channel": o.channel, "status": o.status, "body": o.body}
-                    for o in s.scalars(select(Outbox).where(Outbox.lead_id == lead_id).order_by(Outbox.id))]
-            if fus:
-                st.write("**Follow-ups**"); table(fus)
-            if sent:
-                st.write("**Messages sent**"); table(sent)
+    if not labels:
+        st.info("No leads in this database yet. Import a CSV above, or let the API seed the demo data (SEED_IF_EMPTY=1 on the API service), then reload.")
+    else:
+        pick = st.selectbox("Lead", list(labels))
+        lead_id = labels[pick]
+        with session_scope() as s:
+            lead = s.get(Lead, lead_id)
+            a, b = st.columns([1, 2])
+            with a:
+                st.metric("Status", lead.status)
+                st.metric("Score", lead.score)
+                st.write(f"**City** {lead.city} · **Source** {lead.source} · **Preferred** {lead.preferred_channel}")
+                st.write(f"**Consent** {', '.join(lead.consent_channels or [])}"
+                         + (f" · **Opted out** {clock.aware(lead.opted_out_at):%d %b %H:%M}" if lead.opted_out_at else ""))
+                st.json({k: v for k, v in (lead.profile_json or {}).items() if not k.startswith("_")})
+                trial_rows = list(s.scalars(select(Trial).where(Trial.lead_id == lead_id).order_by(Trial.id)))
+                trials = [{"id": t.id, "slot": t.slot, "centre": t.centre_area, "status": t.status,
+                           "outcome at": t.outcome_at.strftime("%d %b %H:%M") if t.outcome_at else ""} for t in trial_rows]
+                pays = [{"plan": p.plan, "months": p.duration_months, "amount": p.amount, "discount %": p.discount_pct, "status": p.status}
+                        for p in s.scalars(select(Payment).where(Payment.lead_id == lead_id))]
+                if trials:
+                    st.write("**Trials**"); table(trials)
+                    open_trials = [t for t in trial_rows if t.status == "booked"]
+                    if open_trials:
+                        tc1, tc2, tc3 = st.columns([2, 1, 1])
+                        pick = tc1.selectbox("Booked trial", open_trials, format_func=lambda t: f"#{t.id} {t.slot}", key="trial_pick")
+                        if tc2.button("Attended", key="trial_attended"):
+                            fu = followups.set_trial_outcome(s, pick, "attended"); s.commit()
+                            st.success(f"Marked attended; follow-up '{fu.reason}' due {fu.due_at:%d %b %H:%M}" if fu else "Marked attended"); st.rerun()
+                        if tc3.button("No-show", key="trial_no_show"):
+                            fu = followups.set_trial_outcome(s, pick, "no_show"); s.commit()
+                            st.success(f"Marked no-show; rebook follow-up due {fu.due_at:%d %b %H:%M}" if fu else "Marked no-show"); st.rerun()
+                if pays:
+                    st.write("**Payments**"); table(pays)
+            with b:
+                for conv in s.scalars(select(Conversation).where(Conversation.lead_id == lead_id).order_by(Conversation.started_at.desc())):
+                    title = f"Conversation {conv.id} · {clock.aware(conv.started_at):%d %b %H:%M} · {conv.disposition or 'open'}"
+                    with st.expander(title, expanded=conv.ended_at is None):
+                        if conv.summary:
+                            st.write(f"**Summary** {conv.summary}")
+                            st.caption(f"intent {conv.intent} · sentiment {conv.sentiment} · objections {', '.join(conv.objections or []) or 'none'}"
+                                       f" · next action {conv.next_action}")
+                        for m in s.scalars(select(Message).where(Message.conversation_id == conv.id).order_by(Message.id)):
+                            if m.role == "tool":
+                                st.caption(f"tool **{m.tool_name}** {m.tool_args} → {(m.content or '')[:300]}")
+                            else:
+                                st.markdown(f"**{'Lead' if m.role == 'user' else 'Agent'}:** {m.content}")
+                        calls = [{"purpose": c.purpose, "model": c.model, "prompt": c.prompt_version, "ok": c.ok, "tokens in": c.input_tokens,
+                                  "tokens out": c.output_tokens, "ms": c.latency_ms, "error": c.error}
+                                 for c in s.scalars(select(LLMCall).where(LLMCall.conversation_id == conv.id).order_by(LLMCall.id))]
+                        if calls:
+                            st.write("Model calls"); table(calls)
+                fus = [{"attempt": f.attempt_no, "status": f.status, "channel": f.channel, "due": clock.aware(f.due_at),
+                        "stopped": (f.context_json or {}).get("stopped")} for f in s.scalars(select(Followup).where(Followup.lead_id == lead_id).order_by(Followup.id))]
+                sent = [{"at": clock.aware(o.created_at), "channel": o.channel, "status": o.status, "body": o.body}
+                        for o in s.scalars(select(Outbox).where(Outbox.lead_id == lead_id).order_by(Outbox.id))]
+                if fus:
+                    st.write("**Follow-ups**"); table(fus)
+                if sent:
+                    st.write("**Messages sent**"); table(sent)
+
 
 # ---------------------------------------------------------------- reports
 with tabs[6]:
