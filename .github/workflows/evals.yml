@@ -18,7 +18,7 @@ on:
         required: false
         default: ""
       candidate:
-        description: Optional third model to benchmark against the baseline, as provider:model (e.g. gemini:gemini-3.5-flash-lite)
+        description: Optional third model to benchmark against the baseline, as provider:model[:reasoning_effort] (e.g. gemini:gemma-4-31b-it)
         required: false
         default: ""
 

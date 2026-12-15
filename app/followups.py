@@ -18,7 +18,7 @@ from app import channels, clock, settings
 from app.analyzer import close_idle_and_analyze, last_customer_message_at
 from app.guardrails import amounts_in_reply
 from app.leads import advance_status, escalate
-from app.llm import LLMUnavailable, Router
+from app.llm import LLMUnavailable, Router, parse_json
 from app.models import Conversation, Followup, Lead, Trial, utcnow
 
 PROMPT = """Write follow-up message number {attempt} of {max_attempts} from {brand}'s membership advisor to a lead
@@ -118,7 +118,7 @@ def compose(session: Session, router: Router, lead: Lead, fu: Followup, channel:
             attempt=fu.attempt_no, max_attempts=max_attempts, brand=brand, channel=channel,
             style=STYLE.get(channel, "short"), first_name=first, **{k: ctx[k] for k in ("summary", "objection", "plan", "trial")})}],
             purpose="followup", json_mode=True)
-        data = json.loads(res.content or "{}")
+        data = parse_json(res.content)
         subject, body = str(data.get("subject") or f"{brand}: checking in"), str(data.get("body") or "")
         if body and not amounts_in_reply(subject + " " + body):
             return subject, body, "model"

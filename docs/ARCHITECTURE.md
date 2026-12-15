@@ -24,7 +24,7 @@ flowchart TB
         Channels[Channels + outbox<br/>app/channels.py]
     end
 
-    Primary[(Primary model<br/>Gemini 3.8 Flash)]
+    Primary[(Primary model<br/>Gemini 3.5 Flash-Lite)]
     Fallback[(Fallback model<br/>GPT-OSS 120B on Groq)]
     DB[(Postgres + pgvector<br/>or SQLite locally)]
     Dash[Streamlit dashboard<br/>dashboard.py]

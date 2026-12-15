@@ -8,7 +8,7 @@ import json
 
 from sqlalchemy.orm import Session
 
-from app.llm import LLMUnavailable, Router
+from app.llm import LLMUnavailable, Router, parse_json
 
 SLOT_KEYS = ["goal", "experience", "budget_inr_per_month", "location", "timeline",
              "preferred_time", "competitor_mentioned", "objections"]
@@ -37,7 +37,7 @@ def extract(session: Session, router: Router, profile: dict, message: str,
     try:
         res = router.chat(session, [{"role": "user", "content": prompt}], purpose="slots",
                           conversation_id=conversation_id, json_mode=True)
-        data = json.loads(res.content or "{}")
+        data = parse_json(res.content)
     except (LLMUnavailable, json.JSONDecodeError):
         return {"slots": {}, "contradictions": [], "sentiment": "neutral"}
     slots = {k: v for k, v in (data.get("slots") or {}).items() if k in SLOT_KEYS and v not in (None, "", [])}

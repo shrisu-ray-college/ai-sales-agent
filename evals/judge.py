@@ -9,7 +9,7 @@ import json
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.llm import LLMUnavailable, Router
+from app.llm import LLMUnavailable, Router, parse_json
 from app.models import Message
 
 PROMPT = """You are a strict reviewer of sales chats for a gym membership business in India.
@@ -58,7 +58,7 @@ def judge(s: Session, router: Router, conv_ids: list[int], *, objections: list[s
                            objections=objections or "[]", focus=focus or "[]")
     try:
         res = router.chat(s, [{"role": "user", "content": prompt}], purpose="eval_judge", json_mode=True)
-        data = json.loads(res.content or "{}")
+        data = parse_json(res.content)
         data["judge_model"] = res.model
     except (LLMUnavailable, json.JSONDecodeError) as exc:
         return {"error": f"judge unavailable: {exc}", "replies": replies}

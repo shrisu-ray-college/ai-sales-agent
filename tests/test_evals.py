@@ -134,10 +134,11 @@ def test_fallback_benchmark_routes_agent_to_fallback_model():
     assert sim.primary["model"] == cfg["evals"]["simulator"]["model"] and judge.primary["model"] == cfg["evals"]["judge"]["model"]
     # the judge is a different model from both candidates, and the simulator/judge do not move with --model
     assert judge.primary["model"] not in {cfg["llm"]["primary"]["model"], cfg["llm"]["fallback"]["model"]}
-    cand, sim2, judge2, name2 = runner.routers("gemini:gemini-3.5-flash-lite")
-    assert name2 == "gemini-3.5-flash-lite" and cand.primary == {"provider": "gemini", "model": "gemini-3.5-flash-lite",
-                                                                "reasoning_effort": cfg["llm"]["primary"].get("reasoning_effort")}
+    cand, sim2, judge2, name2 = runner.routers("gemini:gemma-4-31b-it")
+    assert name2 == "gemma-4-31b-it" and cand.primary == {"provider": "gemini", "model": "gemma-4-31b-it",
+                                                         "temperature": cfg["llm"]["primary"]["temperature"]}
     assert cand.fallback["model"] == cfg["llm"]["fallback"]["model"] and judge2.primary == judge.primary
+    assert runner.routers("groq:openai/gpt-oss-20b:low")[0].primary["reasoning_effort"] == "low"
     with pytest.raises(SystemExit):
         runner.routers("nonsense")
 
