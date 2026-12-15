@@ -1,0 +1,59 @@
+# Runs the evaluation suite with real models on GitHub's runners and commits the results back to the
+# branch it ran on: docs/EVALUATION.md (Results, Before / after), docs/MODELS.md (Benchmark),
+# docs/UNIT_ECONOMICS.md (measured block), evals/published/ and reports/sample_report.md.
+# Needs the OPENAI_API_KEY secret (and GROQ_API_KEY for the fallback benchmark and the outage scenario).
+name: Evals
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: full = every persona with both models; quick = 4 personas; rerun = one labelled primary run compared with the baseline
+        type: choice
+        options: [full, quick, rerun]
+        default: full
+      label:
+        description: Label for a rerun, e.g. after-price-fix
+        required: false
+        default: ""
+
+concurrency: evals
+permissions:
+  contents: write
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Seed a local demo database (history included) for the report and the review queue
+        run: python seed.py --history
+      - name: Run the suite, the fallback benchmark, the comparison, unit economics and a daily report
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          case "${{ inputs.mode }}" in
+            quick) sh scripts/finish.sh --quick ;;
+            rerun) LABEL="${{ inputs.label }}" sh scripts/finish.sh --rerun ;;
+            *)     sh scripts/finish.sh ;;
+          esac
+      - name: Fold the results into the docs
+        run: python scripts/publish_evals.py --label "${{ inputs.label }}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Commit as the repository owner and push
+        run: |
+          git config user.name "$(git log -1 --format=%an)"
+          git config user.email "$(git log -1 --format=%ae)"
+          git add docs evals/published reports/sample_report.md
+          if git diff --cached --quiet; then echo "nothing changed"; exit 0; fi
+          git commit -m "Evaluation results (${{ inputs.mode }}${{ inputs.label && format(', {0}', inputs.label) || '' }}): $(date -u +%Y-%m-%d)" \
+                     -m "Produced by the Evals workflow: scripts/finish.sh then scripts/publish_evals.py."
+          git push origin HEAD:${{ github.ref_name }}
+          echo "### Committed $(git rev-parse --short HEAD) to ${{ github.ref_name }}" >> "$GITHUB_STEP_SUMMARY"
