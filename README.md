@@ -4,7 +4,7 @@ A sales agent that answers membership leads 24×7, qualifies them, recommends a 
 
 > Business and prices are illustrative; all leads are synthetic and nothing is sent to a real person.
 
-**Live demo:** _API and chat UI URL_ · **Dashboard:** _dashboard URL_ (password protected; see [Deploy](#deploy))
+**Live demo:** [sales-agent-api-production-05c78d00.up.railway.app](https://sales-agent-api-production-05c78d00.up.railway.app) (chat UI, API, `/docs`) · **Dashboard:** [sales-agent-dashboard-production-7d2de0fd.up.railway.app](https://sales-agent-dashboard-production-7d2de0fd.up.railway.app) — Railway free plan, password protected (any user name + the demo password; see [Deploy](#deploy)). The services sleep when idle, so the first page can take 20–30 s to wake; `/health` needs no password.
 
 ## The problem
 
