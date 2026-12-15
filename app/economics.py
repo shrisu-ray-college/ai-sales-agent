@@ -49,18 +49,25 @@ def measure(s: Session) -> dict:
     }
 
 
-def estimate(a: dict, pricing: dict, model: str, catalogue_avg: float | None) -> dict:
+def estimate(a: dict, pricing: dict, model: str, catalogue_avg: float | None, aux_model: str | None = None) -> dict:
     """Same shape as measure(), from the token assumptions in config.yaml → economics.estimate.
 
     Used until real conversations exist; the doc labels it as an estimate and the measured block replaces it.
+    Chat calls are priced at `model`; slot extraction and the analysis at `aux_model` (config.yaml llm.by_purpose)
+    when one is set, else at `model` too.
     """
     e = a["estimate"]
     turns = e["turns_per_conversation"]
     chat_calls = turns * (1 + e["tool_rounds_per_turn"])
-    inp = chat_calls * e["chat_input_tokens_per_turn"] + turns * e["slots_input_tokens_per_turn"] + e["analyzer_input_tokens"]
-    out = chat_calls * e["chat_output_tokens_per_turn"] + turns * e["slots_output_tokens_per_turn"] + e["analyzer_output_tokens"]
+    chat_in, chat_out = chat_calls * e["chat_input_tokens_per_turn"], chat_calls * e["chat_output_tokens_per_turn"]
+    aux_in = turns * e["slots_input_tokens_per_turn"] + e["analyzer_input_tokens"]
+    aux_out = turns * e["slots_output_tokens_per_turn"] + e["analyzer_output_tokens"]
+    inp, out = chat_in + aux_in, chat_out + aux_out
     price = pricing.get(model) or {"input": 0, "output": 0}
-    cost = (inp * price["input"] + out * price["output"]) / 1_000_000
+    aux_price = pricing.get(aux_model or model) or {"input": 0, "output": 0}
+    cost = (chat_in * price["input"] + chat_out * price["output"] + aux_in * aux_price["input"] + aux_out * aux_price["output"]) / 1_000_000
+    if aux_model and aux_model != model:
+        model = f"{model} for chat, {aux_model} for slot extraction and analysis"
     return {
         "conversations": 0, "leads": 0, "conversions": 0,
         "conversion_rate": e["conversion_rate_pct"] / 100,
@@ -173,7 +180,9 @@ def main() -> None:
     a = cfg["economics"]
     with session_scope() as s:
         m = measure(s)
-    est = estimate(a, cfg["llm"]["pricing_per_million"], cfg["llm"]["primary"]["model"], m["catalogue_avg_inr"])
+    by_purpose = cfg["llm"].get("by_purpose") or {}
+    est = estimate(a, cfg["llm"]["pricing_per_million"], cfg["llm"]["primary"]["model"], m["catalogue_avg_inr"],
+                   aux_model=(by_purpose.get("slots") or by_purpose.get("analyzer") or {}).get("model"))
     est_text = render(est, compute(est, a), a)
     real = m["conversations"] and (m["direct_cost_per_conversation_usd"] or 0) > 0   # failed calls alone cost nothing
     measured_text = render(m, compute(m, a), a) if real else (

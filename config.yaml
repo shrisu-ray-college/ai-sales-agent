@@ -95,6 +95,13 @@ llm:
     provider: groq
     model: openai/gpt-oss-120b
     reasoning_effort: low
+  # Structured side jobs go to a smaller model: slot extraction after every customer message and the analysis
+  # when a chat ends are JSON-only calls without tools, where the lite model is as good, cheaper and faster.
+  # On the free tiers each model has its own daily quota, so the chat model keeps all of its own for replies.
+  # Any purpose not listed uses the primary; the fallback above covers these too.
+  by_purpose:
+    slots: {provider: gemini, model: gemini-3.5-flash-lite, reasoning_effort: low, temperature: 1.0}
+    analyzer: {provider: gemini, model: gemini-3.5-flash-lite, reasoning_effort: low, temperature: 1.0}
   max_retries: 2
   # A 429 whose Retry-After is at most this many seconds is waited out (up to rate_limit_max_waits times per
   # call) before the fallback is used; a longer one (daily quota) switches at once. Evals raise both, because

@@ -227,22 +227,38 @@ METRIC_ROWS = [
 ]
 
 
+def _error_text(text: str | None) -> str:
+    """A provider error on one line, without the documentation links."""
+    return re.sub(r"https?://\S+", "<url>", " ".join((text or "").split()))
+
+
 def _error_kind(text: str | None) -> str:
     """A provider error without its volatile parts (retry delays, request ids), so equal causes group together."""
-    text = " ".join((text or "").split())
-    text = re.sub(r"(retryDelay|retry in|Retry-After)\W*[\dm.]+\s*m?s", r"\1 #", text, flags=re.I)
+    text = re.sub(r"(retryDelay|retry in|try again in|Retry-After)\W*[\dhm.]+\s*m?s", r"\1 #", _error_text(text), flags=re.I)
     text = re.sub(r"(req_|request[ _-]?id\W*)[\w-]+", r"\1#", text, flags=re.I)
     return text[:240]
 
 
 def error_summary(s: Session, top: int = 5) -> list[dict]:
-    """The most frequent failed model calls of a run (each run has its own database): what the free tiers did."""
+    """The most frequent failed model calls of a run (each run has its own database): what the free tiers did.
+    `error` is the cause with volatile parts removed; `example` the last full message of that cause (quota names,
+    limits and reset times live there)."""
     counts: dict[tuple[str, str, str], int] = {}
+    examples: dict[tuple[str, str, str], str] = {}
     for purpose, model, error in s.execute(select(LLMCall.purpose, LLMCall.model, LLMCall.error).where(LLMCall.ok.is_(False))):
         key = (purpose, model, _error_kind(error))
         counts[key] = counts.get(key, 0) + 1
-    return [{"purpose": p, "model": m, "error": e, "count": n}
+        examples[key] = _error_text(error)[:900]
+    return [{"purpose": p, "model": m, "error": e, "count": n, "example": examples[(p, m, e)]}
             for (p, m, e), n in sorted(counts.items(), key=lambda kv: -kv[1])[:top]]
+
+
+def failed_calls_by_model(s: Session) -> dict[str, int]:
+    """{"purpose/model": failed calls} for every purpose and model of a run, in one line for the annotations."""
+    out: dict[str, int] = {}
+    for purpose, model in s.execute(select(LLMCall.purpose, LLMCall.model).where(LLMCall.ok.is_(False))):
+        out[f"{purpose}/{model}"] = out.get(f"{purpose}/{model}", 0) + 1
+    return dict(sorted(out.items(), key=lambda kv: -kv[1]))
 
 
 def markdown(run: dict) -> str:
@@ -286,11 +302,11 @@ def run_suite(cards: list[dict], model: str = "primary", label: str = "", max_tu
             print(f"  {card['id']} …", flush=True)
             results.append(run_scenario(s, card, agent_router, sim_router, judge_router, max_turns))
             s.commit()
-        errors = error_summary(s)
+        errors, failed_by = error_summary(s), failed_calls_by_model(s)
     ev = settings.config()["evals"]
     run = {"run_id": run_id, "label": label or model, "model": model_name, "prompt_version": PROMPT_VERSION,
            "simulator": ev["simulator"]["model"], "judge": ev["judge"]["model"], "created_at": utcnow().isoformat(),
-           "metrics": aggregate(results, model_name), "results": results, "errors": errors}
+           "metrics": aggregate(results, model_name), "results": results, "errors": errors, "failed_calls_by_model": failed_by}
     if save:
         (RESULTS / f"{run_id}.json").write_text(json.dumps(run, indent=2, default=str, ensure_ascii=False), encoding="utf-8")
         (RESULTS / f"{run_id}.md").write_text(markdown(run), encoding="utf-8")
@@ -346,11 +362,13 @@ def main() -> None:
     print(markdown(run))
     print(f"Saved evals/results/{run['run_id']}.json and .md; failed cases are in the dashboard review queue.")
     m = run["metrics"]
+    failed = ", ".join(f"{k} {v}" for k, v in run["failed_calls_by_model"].items()) or "none"
     annotate("notice", f"Eval run {run['label']} ({run['model']})",
-             f"passed {m['passed']}/{m['scenarios']}, judged {m['judged_scenarios']}, failed model calls {m['failed_calls']}, "
-             f"replies from the fallback {m['fallback_share_pct']}%, cost ${m['cost_per_conversation_usd']}/conversation")
-    for e in run["errors"][:3]:
-        annotate("warning", f"Eval run {run['label']}: {e['count']} failed {e['purpose']} calls on {e['model']}", e["error"])
+             f"passed {m['passed']}/{m['scenarios']}, judged {m['judged_scenarios']}, failed model calls {m['failed_calls']} "
+             f"(all purposes: {failed}), replies from the fallback {m['fallback_share_pct']}%, "
+             f"cost ${m['cost_per_conversation_usd']}/conversation")
+    for e in run["errors"][:4]:
+        annotate("warning", f"Eval run {run['label']}: {e['count']} failed {e['purpose']} calls on {e['model']}", e["example"])
 
 
 if __name__ == "__main__":
