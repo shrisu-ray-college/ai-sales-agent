@@ -71,6 +71,22 @@ def _api_key(provider_name: str) -> str:
     return settings.api_key(provider(provider_name)["key_env"])
 
 
+def parse_json(text: str | None) -> dict:
+    """The JSON object in a model reply. Models in JSON mode without schema enforcement (Gemma, GPT-OSS) sometimes
+    wrap it in a code fence or add a sentence; take the outermost {...}. Raises json.JSONDecodeError like json.loads."""
+    text = (text or "").strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", text)
+    try:
+        data = json.loads(text or "{}")
+    except json.JSONDecodeError:
+        start, end = text.find("{"), text.rfind("}")
+        if start < 0 or end <= start:
+            raise
+        data = json.loads(text[start:end + 1])
+    return data if isinstance(data, dict) else {}
+
+
 def _retry_after(exc: Exception) -> float | None:
     """Seconds a 429 asked us to wait (Retry-After header, or Gemini's retryDelay in the body); None if not a rate limit."""
     if getattr(exc, "status_code", None) != 429:
@@ -162,8 +178,11 @@ class Router:
         client = OpenAI(api_key=key, base_url=provider(target["provider"])["base_url"],
                         timeout=settings.config()["llm"]["timeout_seconds"], max_retries=0)
         kwargs = {"model": target["model"], "messages": messages, "temperature": target.get("temperature", 0.3)}
+        extra = dict(target.get("extra_body") or {})   # provider-specific fields from config (e.g. Gemini thinking_config)
         if target.get("reasoning_effort"):            # reasoning models (gpt-oss, Gemini 3+): keep the chat snappy
-            kwargs["extra_body"] = {"reasoning_effort": target["reasoning_effort"]}     # works on every SDK version
+            extra["reasoning_effort"] = target["reasoning_effort"]                       # works on every SDK version
+        if extra:
+            kwargs["extra_body"] = extra
         if tools:
             kwargs["tools"] = tools
             if tool_choice:

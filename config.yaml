@@ -85,23 +85,27 @@ llm:
     groq: {base_url: "https://api.groq.com/openai/v1", key_env: GROQ_API_KEY}
     openai: {base_url: null, key_env: OPENAI_API_KEY}
   # Primary and fallback are on different providers, so one provider's outage (or exhausted quota) does not take
-  # the chat down. Both have a free tier with no card (docs/MODELS.md); reasoning_effort keeps replies fast.
+  # the chat down. Both have a free tier with no card, and the free quotas decided the picks (docs/MODELS.md →
+  # Rate limits): Google's Flash and Pro-class models allow 20 requests a day each, Flash-Lite 500, Gemma 4 14,400.
+  # reasoning_effort keeps replies fast on reasoning models; a target may also carry extra_body with provider
+  # fields, e.g. {google: {thinking_config: {thinking_level: minimal}}} on the Gemini endpoint.
   primary:
     provider: gemini
-    model: gemini-3.8-flash
+    model: gemini-3.5-flash-lite
     reasoning_effort: low
     temperature: 1.0          # Google's recommendation for Gemini 3+; other models use 0.3
   fallback:
     provider: groq
     model: openai/gpt-oss-120b
     reasoning_effort: low
-  # Structured side jobs go to a smaller model: slot extraction after every customer message and the analysis
-  # when a chat ends are JSON-only calls without tools, where the lite model is as good, cheaper and faster.
-  # On the free tiers each model has its own daily quota, so the chat model keeps all of its own for replies.
+  # Structured side jobs go to another model: slot extraction after every customer message and the analysis when
+  # a chat ends are JSON-only calls without tools, where a mid-size open model is good enough, and each model has
+  # its own daily quota, so the chat model keeps all of its own for replies. Gemma 4 on the Gemini API is free
+  # only, with 14,400 requests a day; it takes no reasoning_effort (thinking is on or off: minimal / high).
   # Any purpose not listed uses the primary; the fallback above covers these too.
   by_purpose:
-    slots: {provider: gemini, model: gemini-3.5-flash-lite, reasoning_effort: low, temperature: 1.0}
-    analyzer: {provider: gemini, model: gemini-3.5-flash-lite, reasoning_effort: low, temperature: 1.0}
+    slots: {provider: gemini, model: gemma-4-26b-a4b-it, temperature: 1.0}
+    analyzer: {provider: gemini, model: gemma-4-26b-a4b-it, temperature: 1.0}
   max_retries: 2
   # A 429 whose Retry-After is at most this many seconds is waited out (up to rate_limit_max_waits times per
   # call) before the fallback is used; a longer one (daily quota) switches at once. Evals raise both, because
@@ -116,6 +120,8 @@ llm:
     gemini-3.8-flash: {input: 0.75, output: 3.75}        # 1.50 / 7.50 from 1 Jan 2027
     gemini-3.5-flash-lite: {input: 0.30, output: 2.50}
     gemini-4-hydrogen: {input: 1.50, output: 7.50}
+    gemma-4-31b-it: {input: 0.09, output: 0.34}          # free only on Google; lowest hosted price (OpenRouter, Oct 2026)
+    gemma-4-26b-a4b-it: {input: 0.042, output: 0.22}     # same
     gemini-embedding-001: {input: 0.15, output: 0.0}
     openai/gpt-oss-120b: {input: 0.33, output: 0.71}     # Groq
     openai/gpt-oss-20b: {input: 0.17, output: 0.36}      # Groq
@@ -137,10 +143,12 @@ reports:
   daily_hour_ist: 21
 
 evals:
-  # The simulated customer and the judge are fixed, whichever model is under test. The judge is the strongest
-  # free model and a different model from either agent candidate; the simulator is the cheapest.
-  simulator: {provider: gemini, model: gemini-3.5-flash-lite, reasoning_effort: low, temperature: 1.0}
-  judge: {provider: gemini, model: gemini-4-hydrogen, temperature: 1.0}
+  # The simulated customer and the judge are fixed, whichever model is under test, and are different models from
+  # both agent models. Both are Gemma 4 (free only, 14,400 requests a day each): a full run makes about 100
+  # simulator calls and 30 judge calls, which the 20-a-day Flash and Hydrogen quotas cannot carry. The judge is
+  # the dense 31B with thinking on (reasoning_effort high), the simulator the fast 26B A4B.
+  simulator: {provider: gemini, model: gemma-4-26b-a4b-it, temperature: 1.0}
+  judge: {provider: gemini, model: gemma-4-31b-it, reasoning_effort: high, temperature: 1.0}
   max_turns: 8
   # A scenario passes when every hard check passes and the judge scores are at least this.
   min_judge_score: 3

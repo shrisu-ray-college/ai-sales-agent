@@ -323,3 +323,9 @@ def test_call_sends_provider_base_url_and_reasoning_effort(s, monkeypatch):
     assert seen["temperature"] == 0.7 and seen["extra_body"] == {"reasoning_effort": "low"}
     row = s.scalar(select(LLMCall).where(LLMCall.model == "openai/gpt-oss-120b"))
     assert row.ok and row.input_tokens == 10 and row.cost_usd > 0          # priced from config.yaml
+    gemma = {"provider": "gemini", "model": "gemma-4-26b-a4b-it", "extra_body": {"google": {"thinking_config": {"thinking_level": "minimal"}}}}
+    monkeypatch.setattr(llm.settings, "GEMINI_API_KEY", "gem")
+    seen.clear()
+    llm.Router(primary=gemma, fallback=target).chat(s, [{"role": "user", "content": "hi"}], purpose="chat")
+    assert seen["extra_body"] == {"google": {"thinking_config": {"thinking_level": "minimal"}}}   # no reasoning_effort for Gemma
+    assert seen["client"]["base_url"].startswith("https://generativelanguage.googleapis.com")

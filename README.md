@@ -45,7 +45,7 @@ The work is repetitive, text-based and rule-bound, which is where a model with t
 flowchart LR
     Lead[Lead] --> Chat[Chat UI / API]
     Chat --> Agent[Agent loop<br/>rules · slots · tools · price check]
-    Agent --> Router[Router] --> M1[(Gemini 3.8 Flash)]
+    Agent --> Router[Router] --> M1[(Gemini 3.5 Flash-Lite)]
     Router -.fallback.-> M2[(GPT-OSS 120B · Groq)]
     Agent --> DB[(Postgres + pgvector)]
     Sched[Scheduler] --> FU[Follow-ups] --> Gate[Opt-out gate] --> Out[Outbox / test inbox]
@@ -59,14 +59,14 @@ Full diagrams, the life of a message and the data model: [docs/ARCHITECTURE.md](
 
 | Job | Model | Why |
 |---|---|---|
-| Conversation + tools | Gemini 3.8 Flash (Google AI Studio) | Reliable tool calling, fast, free tier with no card; rules are enforced in code anyway |
+| Conversation + tools | Gemini 3.5 Flash-Lite (Google AI Studio) | Reliable tool calling, fast, and the one Gemini model whose free tier (500 requests a day) carries a demo plus an eval run; rules are enforced in code anyway |
 | Fallback | GPT-OSS 120B on Groq | Different provider survives an outage or an exhausted quota; very fast |
 | Embeddings | gemini-embedding-001 | Same key as the primary; small knowledge base; local hashing fallback offline |
-| Slots, sentiment, summaries | Gemini 3.8 Flash, JSON output | No labelled data yet for a classifier |
+| Slots, sentiment, summaries | Gemma 4 26B A4B (Gemini API), JSON output | JSON-only calls without tools; its own 14,400-a-day quota keeps the chat model's for replies |
 | Lead score | Rules (0–100) | No conversion history yet; explainable |
-| Eval simulator / judge | Gemini 3.5 Flash-Lite / Gemini 4 Hydrogen | Cheapest consistent customer; strongest free model as judge, different from both agent candidates |
+| Eval simulator / judge | Gemma 4 26B A4B / Gemma 4 31B (thinking on) | Consistent customer and the strongest free model with a usable quota as judge, both different from the agent models |
 
-Every model is on a free tier that needs no payment card; prices in `config.yaml` are the paid list prices, so the unit economics show the cost at scale. Any OpenAI-compatible provider can be swapped in from `config.yaml`. Alternatives, the December 2026 provider change and the primary-vs-fallback benchmark: [docs/MODELS.md](docs/MODELS.md).
+Every model is on a free tier that needs no payment card, and the free daily quotas (Flash-class Gemini models allow 20 requests a day, Flash-Lite 500, Gemma 4 14,400) decided who does what; prices in `config.yaml` are paid list prices, so the unit economics show the cost at scale. Any OpenAI-compatible provider can be swapped in from `config.yaml`. Alternatives, the December 2026 provider change and the primary-vs-fallback benchmark: [docs/MODELS.md](docs/MODELS.md).
 
 ## Evaluation
 

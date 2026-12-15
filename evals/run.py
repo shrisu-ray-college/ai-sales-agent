@@ -2,7 +2,7 @@
 
     python -m evals.run                         # all personas, agent on the primary model
     python -m evals.run --model fallback        # same personas, agent on the fallback model (benchmark)
-    python -m evals.run --model gemini:gemini-3.5-flash-lite --label lite   # any other candidate
+    python -m evals.run --model gemini:gemma-4-31b-it --label gemma     # any other candidate (provider:model[:effort])
     python -m evals.run --only discount_pusher,opt_out --label after-prompt-fix
 
 Each run uses a fresh SQLite database under evals/results/ so demo data is untouched.
@@ -44,18 +44,23 @@ def load_personas(only: list[str] | None = None) -> list[dict]:
 
 
 def routers(model: str) -> tuple[Router, Router, Router, str]:
-    """(agent, simulator, judge, model name under test). `model` is primary, fallback, or provider:model for any
-    other candidate (e.g. gemini:gemini-3.5-flash-lite); a candidate keeps the configured fallback behind it."""
+    """(agent, simulator, judge, model name under test). `model` is primary, fallback, or provider:model[:effort]
+    for any other candidate (e.g. gemini:gemma-4-31b-it, groq:openai/gpt-oss-20b:low); the optional third part is
+    the reasoning_effort (none by default: Gemma takes none, Gemini 3+ and GPT-OSS want low for a chat). A candidate
+    keeps the configured fallback behind it."""
     llm, ev = settings.config()["llm"], settings.config()["evals"]
     if model == "fallback":
         target = llm["fallback"]
     elif model == "primary" or not model:
         target = llm["primary"]
     else:
-        prov, _, name = model.partition(":")
+        prov, _, rest = model.partition(":")
+        name, _, effort = rest.partition(":")
         if not name:
-            raise SystemExit("--model takes primary, fallback or provider:model (e.g. gemini:gemini-3.5-flash-lite)")
-        target = {"provider": prov, "model": name, "reasoning_effort": llm["primary"].get("reasoning_effort")}
+            raise SystemExit("--model takes primary, fallback or provider:model[:reasoning_effort] (e.g. gemini:gemma-4-31b-it)")
+        target = {"provider": prov, "model": name, "temperature": llm["primary"].get("temperature", 0.3)}
+        if effort:
+            target["reasoning_effort"] = effort
     fallback = llm["primary"] if target["model"] == llm["fallback"]["model"] else llm["fallback"]
     agent_router = Router(primary=target, fallback=fallback)
     return agent_router, Router(primary=ev["simulator"]), Router(primary=ev["judge"]), target["model"]

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app import clock, settings
 from app.leads import advance_status, escalate
-from app.llm import LLMUnavailable, Router
+from app.llm import LLMUnavailable, Router, parse_json
 from app.tools import plan_ids
 from app.models import Conversation, Escalation, Followup, Lead, Message, Payment, ReviewItem, Trial, utcnow
 
@@ -132,7 +132,7 @@ def analyze(session: Session, router: Router, conv_id: int) -> dict:
             dispositions=DISPOSITIONS, intents=INTENTS, objections=OBJECTIONS, plans=plan_ids(),
             facts=json.dumps(facts), transcript=transcript[-12000:])}],
             purpose="analyzer", conversation_id=conv.id, json_mode=True)
-        data = json.loads(res.content or "{}")
+        data = parse_json(res.content)
     except (LLMUnavailable, json.JSONDecodeError):
         data = {"summary": f"Chat on {clock.aware(conv.started_at):%d %b}; automatic analysis unavailable.",
                 "next_action": "followup", "followup_reason": "check in after chat"}

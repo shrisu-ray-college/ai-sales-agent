@@ -3,7 +3,7 @@
 #
 #     sh scripts/finish.sh                 # full run: 30-60 model-minutes on the free tiers (rate-limit waits), free
 #     sh scripts/finish.sh --quick         # 4 scenarios per run instead of 13
-#     CANDIDATE=gemini:gemini-3.5-flash-lite sh scripts/finish.sh   # also benchmark a third model against the baseline
+#     CANDIDATE=gemini:gemma-4-31b-it sh scripts/finish.sh        # also benchmark a third model against the baseline
 #     LABEL=after-price-fix sh scripts/finish.sh --rerun   # one labelled primary run + comparison with baseline
 #
 # Free-tier budgets shape the defaults (docs/MODELS.md → Rate limits): the fallback benchmark runs three personas
