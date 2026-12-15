@@ -112,6 +112,8 @@ llm:
   # there the model under test matters more than a quick reply.
   rate_limit_wait_seconds: 30
   rate_limit_max_waits: 3
+  # A 503 "model is experiencing high demand" is waited out this long (same count as above) before the fallback.
+  overload_wait_seconds: 5
   timeout_seconds: 45
   max_tool_rounds: 5
   # USD per 1M tokens at the provider's paid list price (Dec 2026), used for llm_calls.cost_usd and the unit

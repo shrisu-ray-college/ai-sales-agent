@@ -358,6 +358,7 @@ def main() -> None:
     llm_cfg = settings.config()["llm"]
     llm_cfg["rate_limit_wait_seconds"] = max(llm_cfg.get("rate_limit_wait_seconds", 0), 120)
     llm_cfg["rate_limit_max_waits"] = max(llm_cfg.get("rate_limit_max_waits", 0), 6)
+    llm_cfg["overload_wait_seconds"] = max(llm_cfg.get("overload_wait_seconds", 0), 20)
     cards = load_personas(args.only.split(",") if args.only else None)
     if not cards:
         raise SystemExit("no personas matched")
