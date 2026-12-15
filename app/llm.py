@@ -8,6 +8,7 @@ Every attempt (success or failure) is written to llm_calls. Responses are
 normalised into LLMResult so the agent does not depend on one SDK's types.
 """
 import json
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -203,7 +204,11 @@ def main() -> None:
         if not has:
             missing.append(job)
     if "primary" in missing:
-        raise SystemExit(f"no key for the primary model: set {provider(cfg['llm']['primary']['provider'])['key_env']}")
+        env = provider(cfg["llm"]["primary"]["provider"])["key_env"]
+        msg = f"no key for the primary model ({cfg['llm']['primary']['model']}): set {env}"
+        if os.getenv("GITHUB_ACTIONS"):                # show it in the run's annotations, not only the log
+            print(f"::error title={env} missing::{msg} as a repository secret (Settings → Secrets and variables → Actions)")
+        raise SystemExit(msg)
     if missing:
         print(f"without a key: {', '.join(missing)} (those jobs fall back or run locally)")
 
