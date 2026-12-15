@@ -62,6 +62,12 @@ def gql(token, query, variables=None):
         text = e.read().decode("utf-8", "replace")
         if e.code == 429:
             fail("Railway API rate limit reached (100 requests/hour on the Free plan); run again in an hour")
+        try:                                       # a 400 with a GraphQL errors body is an API error, not a transport one
+            errors = json.loads(text).get("errors")
+        except ValueError:
+            errors = None
+        if errors:
+            raise GqlError(redact("; ".join(err.get("message", "?") for err in errors))) from None
         raise RuntimeError(redact(f"Railway API {e.code}: {text[:500]}")) from None
     if data.get("errors"):
         raise GqlError(redact("; ".join(err.get("message", "?") for err in data["errors"])))
@@ -167,7 +173,9 @@ def connect_branch(token, sid, repo, branch):
 def configure_instance(token, sid, eid, health_path, region):
     q = ("mutation InstanceUpdate($sid: String!, $eid: String!, $input: ServiceInstanceUpdateInput!) "
          "{ serviceInstanceUpdate(serviceId: $sid, environmentId: $eid, input: $input) }")
-    full = {"builder": "DOCKERFILE", "healthcheckPath": health_path, "healthcheckTimeout": 600,
+    # No builder field: Railway builds from the Dockerfile whenever one is at the root (the Builder enum only
+    # names the buildpacks). dockerfilePath pins it explicitly.
+    full = {"dockerfilePath": "Dockerfile", "healthcheckPath": health_path, "healthcheckTimeout": 600,
             "restartPolicyType": "ON_FAILURE", "restartPolicyMaxRetries": 3, "sleepApplication": True}
     attempts = ([{**full, "region": region}] if region else []) + [full, {"healthcheckPath": health_path}]
     last = None
