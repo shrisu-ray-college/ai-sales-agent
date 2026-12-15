@@ -1,8 +1,9 @@
 # Runs the evaluation suite with real models on GitHub's runners and commits the results back to the
 # branch it ran on: docs/EVALUATION.md (Results, Before / after), docs/MODELS.md (Benchmark),
 # docs/UNIT_ECONOMICS.md (measured block), evals/published/ and reports/sample_report.md.
-# Needs the key of the primary provider in config.yaml (GEMINI_API_KEY) and, for the fallback benchmark and
-# the outage scenario, the fallback's (GROQ_API_KEY); OPENAI_API_KEY and NVIDIA_API_KEY are passed if present.
+# Needs the key of the primary provider in config.yaml (DEEPSEEK_API_KEY: chat, simulator and judge), GEMINI_API_KEY
+# for embeddings and the second fallback and, for the fallback benchmark and the outage scenario, GROQ_API_KEY;
+# OPENAI_API_KEY and NVIDIA_API_KEY are passed if present.
 name: Evals
 
 on:

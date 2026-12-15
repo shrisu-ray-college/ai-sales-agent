@@ -32,19 +32,19 @@ Estimated for deepseek-flash from `config.yaml` → `economics.estimate` (6 turn
 | Avg model calls per conversation (A) | 16.6 |
 | Avg tokens per conversation, in / out (B / C) | 30,660 / 2,196 |
 | Failed calls (retried or covered by fallback) | not measured yet |
-| Cost per conversation, direct (USD) | $0.00951 |
-| + follow-ups, embeddings, reports per conversation (USD) | $0.00095 |
-| Cost per conversation (INR) | ₹0.90 |
+| Cost per conversation, direct (USD) | $0.01183 |
+| + follow-ups, embeddings, reports per conversation (USD) | $0.00118 |
+| Cost per conversation (INR) | ₹1.12 |
 | Conversion rate (paid / leads that chatted) | 8.0% (assumed) |
-| AI model cost per conversion (INR) | ₹11.24 |
+| AI model cost per conversion (INR) | ₹13.99 |
 | Infra cost per conversion (INR) | ₹36.25 |
-| **AI total cost per conversion (INR)** | **₹47.49** |
+| **AI total cost per conversion (INR)** | **₹50.24** |
 | Human SDR cost per conversion (INR, assumption) | ₹950 |
 | Avg membership value (INR) | ₹14,249 (catalogue average, Elite/Pro 3-12 months (assumption)) |
-| AI cost as % of revenue per conversion | 0.33% |
+| AI cost as % of revenue per conversion | 0.35% |
 | Break-even: conversions per month where AI is cheaper than an SDR | 3.1 |
 
-Sensitivity: at 12% conversion, AI cost per conversion is ₹31.66; at 8% conversion, AI cost per conversion is ₹47.49; at 5% conversion, AI cost per conversion is ₹75.99.
+Sensitivity: at 12% conversion, AI cost per conversion is ₹33.50; at 8% conversion, AI cost per conversion is ₹50.24; at 5% conversion, AI cost per conversion is ₹80.39.
 
 Assumptions used (config.yaml → `economics`): usd_to_inr = 86, infra_inr_per_month = 2900, leads_per_month = 1000, sdr_monthly_cost_inr = 38000, sdr_conversions_per_month = 40, sensitivity_conversion_rates_pct = [12, 8, 5]
 <!-- estimate:end -->

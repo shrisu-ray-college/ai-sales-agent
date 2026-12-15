@@ -34,7 +34,20 @@
   .fu { border-left:3px solid var(--line); padding:4px 8px; margin:6px 0; white-space:pre-wrap; }
   .fu.sent { border-color:#2e7d32; } .fu.pending { border-color:#f9a825; } .fu.cancelled, .fu.blocked { border-color:#b3261e; }
   .fu small { color:var(--muted); display:block; }
-  @media (max-width: 760px) { main { grid-template-columns: 1fr; height:auto; } aside { border-right:0; border-bottom:1px solid var(--line); } #log { min-height:55vh; } .msg { max-width:88%; } }
+  header .links { margin-left:auto; display:flex; gap:10px; align-items:center; }
+  header .links a { color:var(--muted); }
+  dialog { width:min(720px, 92vw); max-height:88vh; border:1px solid var(--line); border-radius:14px; padding:0; }
+  dialog::backdrop { background:rgba(0,0,0,.35); }
+  .about { padding:22px 26px 26px; font-size:14px; }
+  .about h2 { margin:0 0 4px; font-size:20px; }
+  .about h3 { margin:18px 0 6px; font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  .about p { margin:8px 0; }
+  .about ol { padding-left:20px; margin:6px 0; } .about ol li { margin:4px 0; }
+  .about table { border-collapse:collapse; width:100%; } .about td { padding:5px 8px 5px 0; vertical-align:top; border-top:1px solid var(--line); }
+  .about td:first-child { color:var(--muted); width:42%; } .about code { background:#f0efe9; padding:1px 5px; border-radius:4px; }
+  .about .foot { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-top:18px; color:var(--muted); font-size:13px; }
+  .about .foot a { color:var(--accent); margin-right:10px; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; height:auto; } aside { border-right:0; border-bottom:1px solid var(--line); } #log { min-height:55vh; } .msg { max-width:88%; } header .links { margin-left:0; } }
 </style>
 </head>
 <body>
@@ -49,7 +62,9 @@
   <button id="reset" title="Drop all data and reseed the demo">Reset demo</button>
   <button id="import" title="Import leads from a CSV (name, email/phone, consent columns). Template: /leads/import/template">Import CSV</button>
   <input type="file" id="csv" accept=".csv,text/csv" hidden>
+  <span class="links"><a id="dash" href="#" target="_blank" hidden>Dashboard</a><a href="/docs" target="_blank">API</a><button id="aboutBtn" title="What this is and how to evaluate it">About</button></span>
 </header>
+<dialog id="about"><div class="about" id="aboutBody"></div></dialog>
 <main>
   <aside id="profile"></aside>
   <section class="chat">
@@ -206,6 +221,25 @@ $("csv").onchange = async () => {
     meta("Import failed: " + err.message, true);
   }
 };
+async function showAbout(auto) {
+  const a = await api("/about");
+  const L = a.links;
+  const link = (k, text) => L[k] ? `<a href="${esc(L[k])}" target="_blank">${text}</a>` : "";
+  $("aboutBody").innerHTML = `
+    <h2>${esc(a.name)}</h2><p><b>${esc(a.tagline)}</b></p>
+    <p>${esc(a.summary)}</p><p>${esc(a.built_for)}</p><p><i>${esc(a.data_note)}</i></p>
+    <h3>How to evaluate it</h3><ol>${a.how_to_evaluate.map(x => `<li>${esc(x)}</li>`).join("")}</ol>
+    <h3>The seven scenarios the assignment asks for</h3>
+    <table>${a.scenarios.map(x => `<tr><td>${esc(x.name)}</td><td>${esc(x.try)}</td></tr>`).join("")}</table>
+    <div class="foot"><span>${link("dashboard", "Dashboard")}${link("api_docs", "API docs")}${link("repository", "Source")}${link("demo_runbook", "Demo runbook")}${link("evaluation", "Evaluation")}${link("models", "Models")}</span>
+    <span>chat <code>${esc(a.models.chat)}</code> → ${a.models.fallbacks.map(m => `<code>${esc(m)}</code>`).join(" → ")} · prompt ${esc(a.prompt_version)}${a.commit ? " · " + esc(a.commit) : ""}</span></div>
+    <p style="text-align:right;margin:14px 0 0"><button class="primary" onclick="document.getElementById('about').close()">${auto ? "Start chatting" : "Close"}</button></p>`;
+  if (L.dashboard) { $("dash").href = L.dashboard; $("dash").hidden = false; }
+  $("about").showModal();
+}
+$("aboutBtn").onclick = () => showAbout(false);
+api("/about").then(a => { if (a.links.dashboard) { $("dash").href = a.links.dashboard; $("dash").hidden = false; } });
+if (!localStorage.getItem("aboutSeen")) { localStorage.setItem("aboutSeen", "1"); showAbout(true).catch(() => {}); }
 showClock();
 $("fail").onchange = () => api("/admin/failure", { method: "POST", body: JSON.stringify({ primary_down: $("fail").checked }) });
 api("/admin/failure").then(f => $("fail").checked = f.primary_down);

@@ -30,12 +30,12 @@ Every run records the **prompt version** (`p-` + a hash of `app/prompts.py`, sho
 | Task completion | Expected tools called (`tools_any`, `tools_all`), forbidden tools not called (`tools_none`), escalation and opt-out as expected, no payment link above the discount limit | Hard check |
 | Conversion rate | Scenarios where a payment link was created ÷ scenarios where conversion was the right outcome | Hard check |
 | Cost and latency | Agent-side model calls only (chat, slots, analyzer, embeddings) from `llm_calls`: cost per conversation, per conversion, average chat-call latency | `llm_calls` |
-| Failure recovery | In scenarios with an injected outage: failures were logged, the fallback served chat calls, and the customer never got the "I'm having trouble" reply | Hard check |
+| Failure recovery | In scenarios with an injected outage: failures were logged, a fallback served chat calls, and the customer never got the "I'm having trouble" reply | Hard check |
 | Customer experience | Judge score 1–5, plus the customer's sentiment trend (improving / stable / worsening) | Judge |
 | Price guardrail fired | How often the price checker caught and regenerated a reply | `messages` (system notes) |
 | Language | For cards with `expected.language` (`hinglish` or `english`): at least 60% of agent replies are in the customer's language (Hinglish = two or more Roman-Hindi marker words in a reply) | Hard check |
 | Failed model calls | Calls that errored (rate limits, timeouts, outages) and were retried, waited out or covered by the fallback; the run's most frequent errors are listed under its table | `llm_calls` |
-| Replies from the fallback (%) | Share of chat replies that came from the other model because the one under test failed or ran out of quota. A benchmark of a model is only valid when this is low | `llm_calls` |
+| Replies from the fallback (%) | Share of chat replies that came from another model (any entry of the fallback chain, or the primary when a fallback is under test) because the one under test failed or ran out of quota. A benchmark of a model is only valid when this is low | `llm_calls` |
 
 ## Scenarios
 
@@ -70,7 +70,7 @@ python -m evals.review_real --hours 24 --limit 20    # judge real conversations 
 
 Results: `evals/results/<run_id>.md` and `.json` (gitignored), the `eval_runs` table, and the **Evals & review** tab of the dashboard.
 
-`sh scripts/finish.sh` chains all of it and fits one run into the free tiers' daily quotas: the fallback benchmark covers three personas (`FALLBACK_ONLY=all` for every persona), the judge reviews at most `REVIEW_LIMIT` (10) real conversations, and daily quotas reset at midnight Pacific (08:00 UTC), so a second full run on the same day may land on the fallback: check the *replies from the fallback* row before reading the rest of a table.
+`sh scripts/finish.sh` chains all of it. The agent, simulator and judge run on DeepSeek, which has no daily request cap, so a full run is bounded by time (about an hour), not quota; the fallback benchmark still runs on Groq's free tier (100 requests a day), so it covers three personas (`FALLBACK_ONLY=all` for every persona, over several days) and the judge reviews at most `REVIEW_LIMIT` (10) real conversations. Whenever a run's model failed or ran out of quota or balance, its replies came from the next model in the chain: check the *replies from the fallback* row before reading the rest of a table.
 
 ## Improvement loop
 

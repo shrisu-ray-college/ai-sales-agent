@@ -128,8 +128,8 @@ def llm_ops(s: Session, since: datetime | None = None, until: datetime | None = 
         q = q.where(LLMCall.created_at < until)
     calls = list(s.scalars(q))
     ok = [c for c in calls if c.ok]
-    from app import settings
-    fallback_model = settings.config()["llm"]["fallback"]["model"]
+    from app.llm import fallback_targets
+    fallback_models = {t["model"] for t in fallback_targets()}
     by = {}
     for c in calls:
         b = by.setdefault((c.purpose, c.model), {"purpose": c.purpose, "model": c.model, "calls": 0, "failures": 0,
@@ -155,7 +155,7 @@ def llm_ops(s: Session, since: datetime | None = None, until: datetime | None = 
         "calls": len(calls),
         "failures": len(calls) - len(ok),
         "failure_rate_pct": _pct(len(calls) - len(ok), len(calls)),
-        "fallback_calls": sum(1 for c in ok if c.model == fallback_model),
+        "fallback_calls": sum(1 for c in ok if c.model in fallback_models),
         "avg_latency_ms": round(sum(latencies) / len(latencies)) if latencies else None,
         "p95_latency_ms": latencies[int(0.95 * (len(latencies) - 1))] if latencies else None,
         "cost_usd": round(total_cost, 4),

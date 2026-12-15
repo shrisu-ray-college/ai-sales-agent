@@ -128,16 +128,18 @@ def test_low_judge_scores_fail_the_scenario(scripted):
 
 def test_fallback_benchmark_routes_agent_to_fallback_model():
     cfg = runner.settings.config()
+    chain = [t["model"] for t in llm.fallback_targets(cfg["llm"])]
     agent_router, sim, judge, name = runner.routers("fallback")
-    assert name == cfg["llm"]["fallback"]["model"] and agent_router.primary["model"] == name
-    assert agent_router.fallback["model"] == cfg["llm"]["primary"]["model"]      # the fallback's own fallback is the primary
+    assert name == chain[0] and agent_router.primary["model"] == name
+    # behind the model under test: the primary first, then the rest of the chain
+    assert [t["model"] for t in agent_router.fallback] == [cfg["llm"]["primary"]["model"], *chain[1:]]
     assert sim.primary["model"] == cfg["evals"]["simulator"]["model"] and judge.primary["model"] == cfg["evals"]["judge"]["model"]
     # the judge is a different model from both candidates, and the simulator/judge do not move with --model
-    assert judge.primary["model"] not in {cfg["llm"]["primary"]["model"], cfg["llm"]["fallback"]["model"]}
+    assert judge.primary["model"] not in {cfg["llm"]["primary"]["model"], *chain}
     cand, sim2, judge2, name2 = runner.routers("gemini:gemma-4-31b-it")
     assert name2 == "gemma-4-31b-it" and cand.primary == {"provider": "gemini", "model": "gemma-4-31b-it",
                                                          "temperature": cfg["llm"]["primary"].get("temperature", 0.3)}
-    assert cand.fallback["model"] == cfg["llm"]["fallback"]["model"] and judge2.primary == judge.primary
+    assert [t["model"] for t in cand.fallback] == [cfg["llm"]["primary"]["model"], *chain] and judge2.primary == judge.primary
     assert runner.routers("groq:openai/gpt-oss-20b:low")[0].primary["reasoning_effort"] == "low"
     with pytest.raises(SystemExit):
         runner.routers("nonsense")

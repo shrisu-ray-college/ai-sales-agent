@@ -81,30 +81,39 @@ llm:
   # Any OpenAI-compatible endpoint. key_env names the environment variable that holds the key. The built-ins
   # (openai, groq, gemini, nvidia) are in app/llm.py; add or override here.
   providers:
+    deepseek: {base_url: "https://api.deepseek.com", key_env: DEEPSEEK_API_KEY}
     gemini: {base_url: "https://generativelanguage.googleapis.com/v1beta/openai/", key_env: GEMINI_API_KEY}
     groq: {base_url: "https://api.groq.com/openai/v1", key_env: GROQ_API_KEY}
     openai: {base_url: null, key_env: OPENAI_API_KEY}
-    deepseek: {base_url: "https://api.deepseek.com", key_env: DEEPSEEK_API_KEY}
-  # Primary and fallback are on different providers, so one provider's outage (or exhausted quota) does not take
-  # the chat down. Both have a free tier with no card, and the free quotas decided the picks (docs/MODELS.md →
-  # Rate limits): Google's Flash and Pro-class models allow 20 requests a day each, Flash-Lite 500, Gemma 4 14,400.
-  # reasoning_effort keeps replies fast on reasoning models; a target may also carry extra_body with provider
-  # fields, e.g. {google: {thinking_config: {thinking_level: minimal}}} on the Gemini endpoint.
+  # The primary and every fallback are on different providers, so one provider's outage or exhausted quota does
+  # not take the chat down. The primary is paid (DeepSeek, prepaid balance, no daily request cap) after the free
+  # tiers kept failing the evaluation runs (docs/DECISIONS.md D-38); the fallbacks are the free tiers. DeepSeek
+  # thinks by default: thinking is turned off for chat and the JSON side jobs (fast, cheaper, and thinking mode
+  # with tools requires every turn's reasoning_content to be replayed, which the conversation history does not
+  # keep). reasoning_effort keeps replies fast on other reasoning models; a target may also carry extra_body with
+  # provider fields, e.g. {google: {thinking_config: {thinking_level: minimal}}} on the Gemini endpoint.
   primary:
     provider: deepseek
-    model: deepseek-flash     # prepaid, no daily request cap; tool calling and JSON replies pass `python -m scripts.probe_provider`
-  fallback:
-    provider: groq
-    model: openai/gpt-oss-120b
-    reasoning_effort: low
-  # Structured side jobs go to another model: slot extraction after every customer message and the analysis when
-  # a chat ends are JSON-only calls without tools, where a mid-size open model is good enough, and each model has
-  # its own daily quota, so the chat model keeps all of its own for replies. Gemma 4 on the Gemini API is free
-  # only, with 14,400 requests a day; it takes no reasoning_effort (thinking is on or off: minimal / high).
-  # Any purpose not listed uses the primary; the fallback above covers these too.
+    model: deepseek-flash     # DeepSeek V4.1 Flash; tool calling and JSON replies pass `python -m scripts.probe_provider`
+    extra_body: {thinking: {type: disabled}}
+  # Fallbacks are tried in order when the primary fails: Groq (free, 100 requests a day), then Gemini 3.5
+  # Flash-Lite (free, 500 requests a day; Google recommends temperature 1.0 for Gemini 3+). A fallback whose key
+  # is missing is skipped.
+  fallbacks:
+    - provider: groq
+      model: openai/gpt-oss-120b
+      reasoning_effort: low
+    - provider: gemini
+      model: gemini-3.5-flash-lite
+      reasoning_effort: low
+      temperature: 1.0
+  # Structured side jobs: slot extraction after every customer message and the analysis when a chat ends are
+  # JSON-only calls without tools. They run on the primary model with thinking off (one fast, cheap call per
+  # message); a different model can be put here when the chat model's quota or price matters.
+  # Any purpose not listed uses the primary; the fallbacks above cover these too.
   by_purpose:
-    slots: {provider: deepseek, model: deepseek-flash}
-    analyzer: {provider: deepseek, model: deepseek-flash}
+    slots: {provider: deepseek, model: deepseek-flash, extra_body: {thinking: {type: disabled}}}
+    analyzer: {provider: deepseek, model: deepseek-flash, extra_body: {thinking: {type: disabled}}}
   max_retries: 2
   # A 429 whose Retry-After is at most this many seconds is waited out (up to rate_limit_max_waits times per
   # call) before the fallback is used; a longer one (daily quota) switches at once. Evals raise both, because
@@ -116,7 +125,8 @@ llm:
   timeout_seconds: 45
   max_tool_rounds: 5
   # USD per 1M tokens at the provider's paid list price (Dec 2026), used for llm_calls.cost_usd and the unit
-  # economics. The free tiers used for the demo bill nothing; the numbers show what the same traffic costs at scale.
+  # economics. DeepSeek bills these prices; the free tiers used for the fallbacks bill nothing, and their numbers
+  # show what the same traffic costs at scale.
   pricing_per_million:
     gemini-3.8-flash: {input: 0.75, output: 3.75}        # 1.50 / 7.50 from 1 Jan 2027
     gemini-3.5-flash-lite: {input: 0.30, output: 2.50}
@@ -124,10 +134,11 @@ llm:
     gemma-4-31b-it: {input: 0.09, output: 0.34}          # free only on Google; lowest hosted price (OpenRouter, Oct 2026)
     gemma-4-26b-a4b-it: {input: 0.042, output: 0.22}     # same
     gemini-embedding-001: {input: 0.15, output: 0.0}
-    # DeepSeek: PLACEHOLDER prices, not read from its price list. Confirm both on platform.deepseek.com before the
-    # unit economics are quoted. deepseek-v4-pro is the eval judge only, which the agent-cost figures exclude.
-    deepseek-flash: {input: 0.28, output: 0.42}
-    deepseek-v4-pro: {input: 0.28, output: 0.42}
+    # DeepSeek, from api-docs.deepseek.com/quick_start/pricing (15 Dec 2026): peak-hour, cache-miss prices (off-peak,
+    # i.e. outside 01:00-04:00 and 06:00-10:00 UTC on weekdays, is half; cache hits are 1/50th). The judge
+    # (deepseek-v4-pro) is excluded from the agent-cost figures.
+    deepseek-flash: {input: 0.30, output: 1.20}          # DeepSeek V4.1 Flash
+    deepseek-v4-pro: {input: 1.32, output: 3.96}         # DeepSeek V4 Pro
     openai/gpt-oss-120b: {input: 0.33, output: 0.71}     # Groq
     openai/gpt-oss-20b: {input: 0.17, output: 0.36}      # Groq
     gpt-4o-mini: {input: 0.15, output: 0.60}
@@ -148,12 +159,13 @@ reports:
   daily_hour_ist: 21
 
 evals:
-  # The simulated customer and the judge are fixed, whichever model is under test, and are different models from
-  # both agent models. Both are Gemma 4 (free only, 14,400 requests a day each): a full run makes about 100
-  # simulator calls and 30 judge calls, which the 20-a-day Flash and Hydrogen quotas cannot carry. The judge is
-  # the dense 31B with thinking on (reasoning_effort high), the simulator the fast 26B A4B.
-  simulator: {provider: deepseek, model: deepseek-flash}
-  judge: {provider: deepseek, model: deepseek-v4-pro}
+  # The simulated customer and the judge are fixed, whichever model is under test. Both are on DeepSeek, which has
+  # no daily request cap, after the free tiers' quotas and 503s kept stopping full runs (D-38): the simulator is
+  # the Flash model with thinking off (it plays a customer, consistency matters more than depth), the judge the
+  # Pro model with thinking on (its default, effort high). The judge now shares a vendor with the agent, so the
+  # hard checks and the human audit (docs/EVALUATION.md) carry the independence.
+  simulator: {provider: deepseek, model: deepseek-flash, extra_body: {thinking: {type: disabled}}}
+  judge: {provider: deepseek, model: deepseek-v4-pro, reasoning_effort: high}
   max_turns: 8
   # A scenario passes when every hard check passes and the judge scores are at least this.
   min_judge_score: 3

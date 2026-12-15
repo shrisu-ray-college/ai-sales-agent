@@ -72,6 +72,44 @@ def test_no_password_means_open(monkeypatch):
     from app.main import app
     with TestClient(app) as c:
         assert c.get("/leads").status_code == 200
+        assert c.get("/about").json()["public"] is True
+
+
+def test_about_tells_a_visitor_what_this_is(monkeypatch):
+    """GET /about is open even behind the password, names the models, and links only to URLs that are set."""
+    monkeypatch.setattr(settings, "DEMO_PASSWORD", "s3cret")
+    monkeypatch.setattr(settings, "SCHEDULER_ENABLED", False)
+    monkeypatch.setattr(settings, "PUBLIC_BASE_URL", "https://api.example.com")
+    monkeypatch.setattr(settings, "DASHBOARD_URL", "")
+    from app import about
+    from app.main import app
+    with TestClient(app) as c:
+        a = c.get("/about").json()
+    assert a["public"] is False and a["models"]["chat"] == settings.config()["llm"]["primary"]["model"]
+    assert len(a["scenarios"]) == 7 and all(s["try"] for s in a["scenarios"])   # the assignment's mandatory demonstration
+    assert a["links"]["api_docs"] == "https://api.example.com/docs" and "dashboard" not in a["links"]
+    assert a["links"]["repository"].startswith("https://github.com/")
+    monkeypatch.setattr(settings, "DASHBOARD_URL", "https://dash.example.com")
+    md = about.markdown()
+    assert "[Dashboard](https://dash.example.com)" in md and "| A customer requesting an unauthorised discount |" in md
+    with TestClient(app) as c:                                 # the chat UI carries the panel
+        page = c.get("/", headers=_auth("s3cret")).text
+    assert 'id="aboutBtn"' in page and 'api("/about")' in page
+
+
+def test_public_base_url_comes_from_the_host(monkeypatch):
+    """Railway injects RAILWAY_PUBLIC_DOMAIN per service: the api uses it for payment links, the dashboard must not
+    (its own domain is not the API's). An explicit PUBLIC_BASE_URL always wins."""
+    for var in ("PUBLIC_BASE_URL", "RENDER_EXTERNAL_URL", "RAILWAY_PUBLIC_DOMAIN"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setattr(settings, "APP_ROLE", "api")
+    assert settings._public_base_url() == "http://localhost:8000"
+    monkeypatch.setenv("RAILWAY_PUBLIC_DOMAIN", "api-production.up.railway.app")
+    assert settings._public_base_url() == "https://api-production.up.railway.app"
+    monkeypatch.setattr(settings, "APP_ROLE", "dashboard")
+    assert settings._public_base_url() == "http://localhost:8000"
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://sales.example.com/")
+    assert settings._public_base_url() == "https://sales.example.com"
 
 
 def test_new_product_appears_in_tool_schemas(monkeypatch):

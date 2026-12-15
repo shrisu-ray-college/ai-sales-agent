@@ -136,20 +136,29 @@ def test_router_retries_then_falls_back(s, monkeypatch):
     seen = []
 
     cfg = llm.settings.config()["llm"]
-    primary, fallback = cfg["primary"]["provider"], cfg["fallback"]["provider"]
+    chain = llm.fallback_targets(cfg)
+    primary, fallback = cfg["primary"]["provider"], chain[0]["provider"]
     assert primary != fallback                       # the fallback is on another provider (D-04)
+    assert [t["provider"] for t in chain] == ["groq", "gemini"]
+    for t in chain:
+        monkeypatch.setattr(llm.settings, llm.provider(t["provider"])["key_env"], "k")
 
     def fake_call(self, session, target, *a):
         seen.append(target["provider"])
-        if target["provider"] == primary:
+        if target["provider"] in (primary, fallback):
             raise RuntimeError("503 from provider")
         return llm.LLMResult(content="hello", model=target["model"])
 
     monkeypatch.setattr(llm.Router, "_call", fake_call)
     res = llm.Router().chat(s, [{"role": "user", "content": "hi"}], purpose="chat")
-    assert res.used_fallback and res.content == "hello"
-    assert seen == [primary, primary, primary, fallback]
-    assert s.scalar(select(func.count()).select_from(LLMCall).where(LLMCall.ok.is_(False))) == 3
+    assert res.used_fallback and res.content == "hello" and res.model == "gemini-3.5-flash-lite"
+    assert seen == [primary] * (1 + cfg["max_retries"]) + ["groq", "gemini"]     # the chain, in order
+    # a fallback without a key is skipped; the first one is kept so the error names it
+    monkeypatch.setattr(llm.settings, "GEMINI_API_KEY", "")
+    assert [t["provider"] for t in llm.Router().fallbacks(cfg)] == ["groq"]
+    monkeypatch.setattr(llm.settings, "GROQ_API_KEY", "")
+    assert [t["provider"] for t in llm.Router().fallbacks(cfg)] == ["groq"]
+    assert s.scalar(select(func.count()).select_from(LLMCall).where(LLMCall.ok.is_(False))) == 4   # 3 primary + groq
 
 
 class _RateLimited(Exception):

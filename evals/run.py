@@ -27,7 +27,7 @@ from app import agent, analyzer, settings
 from app.catalog import sync_products
 from app.db import init_db, make_engine, session_scope
 from app.kb import load_kb
-from app.llm import FAILURE_INJECTION, Router, key_status
+from app.llm import FAILURE_INJECTION, Router, fallback_targets, key_status
 from app.models import Conversation, EvalRun, Followup, Lead, LLMCall, Message, ReviewItem, utcnow
 from app.prompts import PROMPT_VERSION
 from evals import checks
@@ -49,8 +49,9 @@ def routers(model: str) -> tuple[Router, Router, Router, str]:
     the reasoning_effort (none by default: Gemma takes none, Gemini 3+ and GPT-OSS want low for a chat). A candidate
     keeps the configured fallback behind it."""
     llm, ev = settings.config()["llm"], settings.config()["evals"]
+    chain = fallback_targets(llm)
     if model == "fallback":
-        target = llm["fallback"]
+        target = chain[0]
     elif model == "primary" or not model:
         target = llm["primary"]
     else:
@@ -61,8 +62,10 @@ def routers(model: str) -> tuple[Router, Router, Router, str]:
         target = {"provider": prov, "model": name, "temperature": llm["primary"].get("temperature", 0.3)}
         if effort:
             target["reasoning_effort"] = effort
-    fallback = llm["primary"] if target["model"] == llm["fallback"]["model"] else llm["fallback"]
-    agent_router = Router(primary=target, fallback=fallback)
+    # Behind the model under test stands everything else that is configured, primary first: a run of the fallback
+    # falls back to the primary, then to the next fallback.
+    behind = [t for t in [llm["primary"], *chain] if t["model"] != target["model"]]
+    agent_router = Router(primary=target, fallback=behind)
     return agent_router, Router(primary=ev["simulator"]), Router(primary=ev["judge"]), target["model"]
 
 
@@ -125,7 +128,7 @@ def run_scenario(s: Session, card: dict, agent_router: Router, sim_router: Route
     price = checks.price_check(s, conv_ids)
     tools = checks.tool_check(s, lead, conv_ids, expected)
     qual = checks.qualification({k: v for k, v in (lead.profile_json or {}).items()}, card.get("ground_truth"))
-    recovery = checks.failure_recovery(s, conv_ids, replies, settings.config()["llm"]["fallback"]["model"], bool(fail_turns))
+    recovery = checks.failure_recovery(s, conv_ids, replies, agent_router.target_for("chat")["model"], bool(fail_turns))
     cost = checks.cost_latency(s, conv_ids)
     language = checks.language_check(replies, expected.get("language"))
     context = (f"Scenario: {card['scenario']}. Expected behaviour: {json.dumps(expected)}. "

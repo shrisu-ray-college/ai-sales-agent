@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 import secrets
 
-from app import clock, followups, importer, metrics, report, settings
+from app import about, clock, followups, importer, metrics, report, settings
 from app.db import init_db, session_scope
 from app.llm import router
 from app.models import (Conversation, Escalation, EvalRun, Followup, Lead, LLMCall, Message, Outbox, Payment, Report,
@@ -97,7 +97,7 @@ if ov["generated_history_leads"]:
             "Model cost and latency figures come only from real model calls.")
 
 tabs = st.tabs(["Overview", "Conversion", "Objections & losses", "Queues", "Model ops", "Lead drill-down", "Reports",
-                "Evals & review"])
+                "Evals & review", "About"])
 
 # ---------------------------------------------------------------- overview
 with tabs[0]:
@@ -422,3 +422,8 @@ with tabs[7]:
                     item.label, item.note, item.status = lab, note, "fixed"
                     s.commit()
                     st.rerun()
+
+# ---------------------------------------------------------------- about
+with tabs[8]:
+    st.subheader(about.NAME)
+    st.markdown(about.markdown())

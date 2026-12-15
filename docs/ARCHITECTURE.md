@@ -24,8 +24,9 @@ flowchart TB
         Channels[Channels + outbox<br/>app/channels.py]
     end
 
-    Primary[(Primary model<br/>Gemini 3.5 Flash-Lite)]
+    Primary[(Primary model<br/>DeepSeek V4.1 Flash)]
     Fallback[(Fallback model<br/>GPT-OSS 120B on Groq)]
+    Fallback2[(Second fallback<br/>Gemini 3.5 Flash-Lite)]
     DB[(Postgres + pgvector<br/>or SQLite locally)]
     Dash[Streamlit dashboard<br/>dashboard.py]
     Inbox[Test inbox<br/>email only]
@@ -37,6 +38,7 @@ flowchart TB
     Agent --> Router
     Router --> Primary
     Router -. retry, then .-> Fallback
+    Fallback -. then .-> Fallback2
     Agent --> Tools
     Tools --> DB
     Sched --> Followups
@@ -54,7 +56,7 @@ flowchart TB
 | Part | Responsibility | File |
 |---|---|---|
 | Agent turn | Rules in code, slot extraction, model + tools, price check, scoring | `app/agent.py` |
-| Router | Primary model with retries, then fallback on another provider; logs every attempt | `app/llm.py` |
+| Router | Primary model with retries, then the fallback chain (Groq, then Gemini), each on another provider; logs every attempt | `app/llm.py` |
 | Tools | Catalogue, pricing, knowledge base, discount check, trial, payment link, follow-up, lead status, escalation, opt-out. All business rules are enforced here | `app/tools.py`, `app/leads.py` |
 | Guardrails | Price checker, PII scrubbing, phrase rules | `app/guardrails.py` |
 | Prompt | Goals, stages, tone; no hard limits rely on it | `app/prompts.py` |
@@ -134,6 +136,6 @@ Every send goes through `channels.send()`, which checks opt-out and consent and 
 
 ## Deployment
 
-One Docker image runs either the API or the dashboard (`APP_ROLE`), both pointing at the same Postgres (Neon, free tier, with pgvector). The services run on Railway's free plan, created and configured by `scripts/deploy_railway.py` from the **Deploy to Railway** workflow (`render.yaml` and `scripts/deploy.py` do the same on Render, which needs a card on file); `DATABASE_URL` and the keys are service variables, never in the repo. A `DEMO_PASSWORD` protects every page on the public URL. The database is seeded once (by the deploy workflow, or by the API on first start against an empty database).
+One Docker image runs either the API or the dashboard (`APP_ROLE`), both pointing at the same Postgres with pgvector (Railway's Postgres or Neon's free tier). The services run on Railway's free plan, either created by hand from `railway.json` / `railway.dashboard.json` (README → Deploy) or by `scripts/deploy_railway.py` from the **Deploy to Railway** workflow (`render.yaml` and `scripts/deploy.py` do the same on Render, which needs a card on file); `DATABASE_URL` and the keys are service variables, never in the repo. Each service knows both public URLs (`PUBLIC_BASE_URL` for payment links, `DASHBOARD_URL` for the chat UI's links; Railway's `RAILWAY_PUBLIC_DOMAIN` fills the first in on the api service). The demo is public unless `DEMO_PASSWORD` is set; `GET /about` tells a visitor what the deployment is and how to evaluate it, and the chat UI shows it on the first visit. The database is seeded once (by the deploy workflow, or by the API on first start against an empty database).
 
 Two things are specific to hosted Postgres and are handled in `app/db.py`: connections are pinged before use because Neon suspends an idle database, and every `String(n)` value is clipped to its column length before a flush, because Postgres rejects over-long values that SQLite silently accepts. The whole test suite runs on Postgres with `TEST_DATABASE_URL` (see README).

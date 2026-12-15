@@ -4,7 +4,27 @@ A sales agent that answers membership leads 24×7, qualifies them, recommends a 
 
 > Business and prices are illustrative; all leads are synthetic and nothing is sent to a real person.
 
-**Live demo:** [sales-agent-api-production-05c78d00.up.railway.app](https://sales-agent-api-production-05c78d00.up.railway.app) (chat UI, API, `/docs`) · **Dashboard:** [sales-agent-dashboard-production-7d2de0fd.up.railway.app](https://sales-agent-dashboard-production-7d2de0fd.up.railway.app) — Railway free plan, password protected (any user name + the demo password; see [Deploy](#deploy)). The services sleep when idle, so the first page can take 20–30 s to wake; `/health` needs no password.
+**Live demo:** [sales-agent-api-production-05c78d00.up.railway.app](https://sales-agent-api-production-05c78d00.up.railway.app) (chat UI, API, `/docs`) · **Dashboard:** [sales-agent-dashboard-production-7d2de0fd.up.railway.app](https://sales-agent-dashboard-production-7d2de0fd.up.railway.app) — Railway free plan, open to anyone: no password, no sign-up. The services sleep when idle, so the first page can take 20–30 s to wake. The **About** panel in the chat UI (it opens on the first visit) says what to try.
+
+## About
+
+This repository is my submission for the Forward Deployed Engineer assignment *Build an End-to-End AI Sales Agent*: pick a business, build an AI agent that independently runs a significant part of its sales workflow (engage, qualify, pitch, handle objections, convert, follow up, report), deploy it, and justify the technology decisions. The business is a Cult.fit-style gym chain selling memberships over chat; products and prices are illustrative and every lead is synthetic.
+
+**Evaluate it in ten minutes.** Open the live chat UI, pick a lead and chat as the customer. The About panel lists the seven scenarios the assignment asks for (undecided, competitor, unauthorised discount, returning customer, contradictory information, model failure, no further communication) with a line to type for each; the sidebar shows what the agent learned and scheduled, the grey line under each reply shows the model and tools used, and **Trace** shows every call. Then open the dashboard (funnel, objections, queues, model cost and latency, reports, eval results) and generate a daily report from its Reports tab. The 15-minute version is [docs/DEMO.md](docs/DEMO.md).
+
+| Deliverable | Where |
+|---|---|
+| Live application | The two URLs above; `/docs` for the API |
+| Business problem and solution | This README: [The problem](#the-problem), [Why AI here](#why-ai-here), [What it does](#what-it-does), [How it stays correct](#how-it-stays-correct) |
+| Architecture | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| Model selection and benchmark | [docs/MODELS.md](docs/MODELS.md) |
+| Evaluation framework and results | [docs/EVALUATION.md](docs/EVALUATION.md), `evals/` |
+| Reporting dashboard and sample report | The dashboard URL above; [reports/sample_report.md](reports/sample_report.md) |
+| Unit economics | [docs/UNIT_ECONOMICS.md](docs/UNIT_ECONOMICS.md) |
+| Limitations and improvements | [docs/LIMITATIONS.md](docs/LIMITATIONS.md) |
+| Decisions, in order | [docs/DECISIONS.md](docs/DECISIONS.md) |
+
+Built with AI coding tools, as the assignment encourages; the decision log records what was chosen and why, so every piece can be explained, changed and extended.
 
 ## The problem
 
@@ -45,8 +65,9 @@ The work is repetitive, text-based and rule-bound, which is where a model with t
 flowchart LR
     Lead[Lead] --> Chat[Chat UI / API]
     Chat --> Agent[Agent loop<br/>rules · slots · tools · price check]
-    Agent --> Router[Router] --> M1[(Gemini 3.5 Flash-Lite)]
+    Agent --> Router[Router] --> M1[(DeepSeek V4.1 Flash)]
     Router -.fallback.-> M2[(GPT-OSS 120B · Groq)]
+    Router -.2nd fallback.-> M3[(Gemini 3.5 Flash-Lite)]
     Agent --> DB[(Postgres + pgvector)]
     Sched[Scheduler] --> FU[Follow-ups] --> Gate[Opt-out gate] --> Out[Outbox / test inbox]
     Sched --> Rep[Daily report]
@@ -59,14 +80,14 @@ Full diagrams, the life of a message and the data model: [docs/ARCHITECTURE.md](
 
 | Job | Model | Why |
 |---|---|---|
-| Conversation + tools | Gemini 3.5 Flash-Lite (Google AI Studio) | Reliable tool calling, fast, and the one Gemini model whose free tier (500 requests a day) carries a demo plus an eval run; rules are enforced in code anyway |
-| Fallback | GPT-OSS 120B on Groq | Different provider survives an outage or an exhausted quota; very fast |
-| Embeddings | gemini-embedding-001 | Same key as the primary; small knowledge base; local hashing fallback offline |
-| Slots, sentiment, summaries | Gemma 4 26B A4B (Gemini API), JSON output | JSON-only calls without tools; its own 14,400-a-day quota keeps the chat model's for replies |
+| Conversation + tools | DeepSeek V4.1 Flash (`deepseek-flash`, thinking off) | Reliable tool calling and JSON output at a low price ($0.30 / $1.20 per 1M tokens), and paid from a prepaid balance, so no daily request cap stops a demo or an eval run; rules are enforced in code anyway |
+| Fallbacks, in order | GPT-OSS 120B on Groq, then Gemini 3.5 Flash-Lite | Different providers survive an outage, an exhausted quota or an empty balance; both free (Groq 100 requests a day, Gemini 500) |
+| Embeddings | gemini-embedding-001 (Google AI Studio) | DeepSeek has no embeddings; free (1,000 requests a day) for a small knowledge base; local hashing fallback offline |
+| Slots, sentiment, summaries | DeepSeek V4.1 Flash, JSON output, thinking off | JSON-only calls without tools, one per customer message: fast and cheap on the same model; `config.yaml` → `llm.by_purpose` moves them elsewhere in one line |
 | Lead score | Rules (0–100) | No conversion history yet; explainable |
-| Eval simulator / judge | Gemma 4 26B A4B / Gemma 4 31B (thinking on) | Consistent customer and the strongest free model with a usable quota as judge, both different from the agent models |
+| Eval simulator / judge | DeepSeek V4.1 Flash (thinking off) / DeepSeek V4 Pro (thinking on) | A consistent customer and a stronger judge, neither quota-bound; the judge shares a vendor with the agent, so the hard checks and a human audit carry the independence |
 
-Every model is on a free tier that needs no payment card, and the free daily quotas (Flash-class Gemini models allow 20 requests a day, Flash-Lite 500, Gemma 4 14,400) decided who does what; prices in `config.yaml` are paid list prices, so the unit economics show the cost at scale. Any OpenAI-compatible provider can be swapped in from `config.yaml`. Alternatives, the December 2026 provider change and the primary-vs-fallback benchmark: [docs/MODELS.md](docs/MODELS.md).
+The chat and the evals run on DeepSeek, paid from a small prepaid balance, after a week on free tiers whose daily quotas and overloads kept stopping the evaluation runs (the story is in [docs/MODELS.md](docs/MODELS.md) and D-35 to D-39 of the decision log); the fallbacks and embeddings are the free tiers (no card), and a fallback whose key is missing is skipped. Prices in `config.yaml` are the providers' list prices, so the unit economics show the cost at scale. Any OpenAI-compatible provider can be swapped in from `config.yaml`; `python -m scripts.probe_provider` checks a model for a plain reply, JSON mode and a tool-call round trip before anything depends on it. Alternatives, the December 2026 provider change and the primary-vs-fallback benchmark: [docs/MODELS.md](docs/MODELS.md).
 
 ## Evaluation
 
@@ -86,7 +107,7 @@ Cost per conversation and per conversion measured from `llm_calls`, compared wit
 
 ```bash
 uv venv .venv && uv pip install -r requirements.txt   # or: python -m venv .venv && pip install -r requirements.txt
-cp .env.example .env                                    # add DEEPSEEK_API_KEY (and GROQ_API_KEY for the fallback)
+cp .env.example .env                                    # add DEEPSEEK_API_KEY (GEMINI_API_KEY for embeddings and the second fallback, GROQ_API_KEY for the first)
 python seed.py --history                                # schema, products, 30 leads, KB, 14 days of generated history
 uvicorn app.main:app --reload                           # chat UI at http://localhost:8000/
 streamlit run dashboard.py                              # dashboard at http://localhost:8501/
@@ -107,18 +128,49 @@ With Docker (Postgres + pgvector, API and dashboard): `docker compose up -d --bu
 
 ## Deploy
 
-Two small web services (API with the chat UI, and the dashboard — one Docker image, `APP_ROLE` picks the process) and a free Neon Postgres. Pick the same region for all three (Singapore): seeding and every chat turn make many small queries, and a cross-region database makes each one slow.
+Two small web services (API with the chat UI, and the dashboard — one Docker image, `APP_ROLE` picks the process) and a Postgres with the `vector` extension. Keep all three in one region: seeding and every chat turn make many small queries, and a cross-region database makes each one slow.
 
-### Railway (free plan, no card) — hands-off
+The demo is **public by default**: with no `DEMO_PASSWORD`, anyone with the URL can chat, use the demo controls (reset, fast-forward, model-failure toggle), read traces and open the dashboard, which is what an evaluation needs. The model quotas are shared with every visitor (the chat is rate-limited to 12 messages a minute per lead and 60 overall, and the paid DeepSeek fallback only answers when the free models cannot). Set `DEMO_PASSWORD` on both services to lock every page instead (`/health` and `/about` stay open).
 
-Railway's Free plan ($0, no payment method, $5 of usage a month, services sleep when idle) runs both services from this repository. Everything is done by a GitHub Actions workflow, so nothing is installed locally:
+### Railway, step by step (Free plan, no card)
 
-1. Sign in at [railway.com](https://railway.com) with GitHub. Click **New Project → GitHub Repo → Configure GitHub App** and give Railway access to this repository (you can stop there; the workflow creates the project).
+Railway's Free plan ($0, no payment method, $5 of usage a month, services sleep when idle) runs everything from this repository; `railway.json` and `railway.dashboard.json` carry the build and health-check settings, so the dashboard only needs variables.
+
+1. **Project and database.** Sign in at [railway.com](https://railway.com) with GitHub → **New Project → Deploy from GitHub repo** → pick this repository (install Railway's GitHub app on it if asked). Railway creates the first service; rename it `api` (service → Settings → Name). Then **+ Create → Database → PostgreSQL**. Railway's Postgres image ships pgvector; the app runs `CREATE EXTENSION vector` itself.
+2. **`api` variables** (service → Variables → Raw editor):
+   ```
+   APP_ROLE=api
+   DATABASE_URL=${{Postgres.DATABASE_URL}}
+   SEED_IF_EMPTY=1
+   SEED_HISTORY=1
+   DEEPSEEK_API_KEY=...      # platform.deepseek.com (prepaid): chat, side jobs, evals
+   GEMINI_API_KEY=...        # aistudio.google.com/apikey (free, no card): embeddings and the second fallback
+   GROQ_API_KEY=...          # console.groq.com/keys (free, no card): the first fallback
+   ```
+   Settings → Networking → **Generate Domain** (accept the port it suggests: the app listens on whatever `PORT` Railway injects). Payment links use this domain automatically (`RAILWAY_PUBLIC_DOMAIN`).
+3. **`dashboard` service.** **+ Create → GitHub Repo** → the same repository → name it `dashboard`. Settings → **Config-as-code** → `railway.dashboard.json` (Streamlit's health check path). Variables:
+   ```
+   APP_ROLE=dashboard
+   SCHEDULER_ENABLED=0
+   DATABASE_URL=${{Postgres.DATABASE_URL}}
+   PUBLIC_BASE_URL=https://${{api.RAILWAY_PUBLIC_DOMAIN}}
+   ```
+   Settings → Networking → **Generate Domain**.
+4. **Link the two.** On `api` add `DASHBOARD_URL=https://${{dashboard.RAILWAY_PUBLIC_DOMAIN}}` (the chat UI's About panel and header link to it). Railway redeploys on every variable change and on every push to the connected branch.
+5. **Check.** `https://<api-domain>/health` should show 16 products, 150 leads and `keys.deepseek`, `keys.gemini` and `keys.groq` true (the first start takes a minute longer: it seeds the demo data and embeds the knowledge base). Open the chat UI (the About panel opens on the first visit), send one message, open **Trace**; open the dashboard. Put both URLs at the top of this README.
+
+To lock it: add `DEMO_PASSWORD` to both services (any user name + that password). To start over: `POST /admin/reset?history=true` from `/docs`, or delete the Postgres volume.
+
+### Railway, hands-off (GitHub Actions)
+
+The same deployment, done by a workflow on GitHub's runners (`scripts/deploy_railway.py`, Railway's GraphQL API) with a free Neon Postgres instead of Railway's:
+
+1. Give Railway's GitHub app access to this repository (railway.com → New Project → GitHub Repo → Configure GitHub App; you can stop there).
 2. Create an **account token** at railway.com/account/tokens (workspace: *No workspace*).
-3. Add repository secrets (Settings → Secrets and variables → Actions): `RAILWAY_TOKEN`, `NEON_API_KEY` (Neon → Account settings → API keys, personal key), and the model keys `GEMINI_API_KEY` (aistudio.google.com/apikey) and `GROQ_API_KEY` (console.groq.com/keys), both free with no card. `DEMO_PASSWORD` is optional: when absent, a random one is generated on the first run and kept on the services (read it under the `api` service → Variables).
-4. Run the **Deploy to Railway** workflow (Actions tab, or `gh workflow run deploy-railway.yml --ref main`).
+3. Add repository secrets (Settings → Secrets and variables → Actions): `RAILWAY_TOKEN`, `NEON_API_KEY` (Neon → Account settings → API keys, personal key; or a `DATABASE_URL` secret to use a Postgres you already have), and the model keys `DEEPSEEK_API_KEY`, `GEMINI_API_KEY` and `GROQ_API_KEY`.
+4. Run the **Deploy to Railway** workflow (Actions tab, or `gh workflow run deploy-railway.yml --ref main`). It is public by default; untick **public** (and set a `DEMO_PASSWORD` secret, or let it generate one and keep it on the services) to lock it.
 
-The workflow creates the Neon project in Singapore, seeds it with the demo data, creates the Railway project `sales-agent` with the `api` and `dashboard` services (Dockerfile build, health checks, variables, `*.up.railway.app` domains), waits for the deployments and prints the two URLs in its summary. Re-running it updates the variables and the branch and redeploys; it never reseeds a database that already has leads. The same script runs from a laptop: `python scripts/deploy_railway.py` with the variables listed at the top of the file.
+The workflow creates the Neon project in Singapore, seeds it, creates the Railway project `sales-agent` with the `api` and `dashboard` services (Dockerfile build, health checks, variables including both public URLs, `*.up.railway.app` domains), waits for the deployments and prints the two URLs in its summary. Re-running it updates the variables and the branch and redeploys; it never reseeds a database that already has leads. The same script runs from a laptop: `python scripts/deploy_railway.py` with the variables listed at the top of the file.
 
 ### Render (needs a card on file) — button or hands-off
 
@@ -126,7 +178,7 @@ The workflow creates the Neon project in Singapore, seeds it with the demo data,
 
 Render asks for a payment card before it creates any service, free ones included (a $1 authorisation that is reversed; the free plan stays free). With that in place, the button reads `render.yaml` from the default branch and creates both services; it asks for `DATABASE_URL` (the Neon string from step 1 below), `DEMO_PASSWORD` and the model keys.
 
-**Hands-off alternative:** add `RENDER_API_KEY` (scoped key: Services read & write, environment variables read & write, Deploys run, Workspaces read), `NEON_API_KEY` and the model keys as repository secrets and run the **Deploy** workflow (`gh workflow run deploy.yml`). It creates the Neon project, both Render services with their environment, waits for the first deploy and prints the URLs; `DEMO_PASSWORD` is handled as above. From a laptop: `python scripts/deploy.py`.
+**Hands-off alternative:** add `RENDER_API_KEY` (scoped key: Services read & write, environment variables read & write, Deploys run, Workspaces read), `NEON_API_KEY` and the model keys as repository secrets and run the **Deploy** workflow (`gh workflow run deploy.yml`). It creates the Neon project, both Render services with their environment, waits for the first deploy and prints the URLs; it generates a `DEMO_PASSWORD` when the secret is absent (Render deploys are password-protected). From a laptop: `python scripts/deploy.py`.
 
 ### By hand, on Render or any Docker host
 
@@ -139,19 +191,21 @@ Render asks for a payment card before it creates any service, free ones included
 | `APP_ROLE` | `api` |
 | `DATABASE_URL` | the Neon connection string |
 | `SEED_IF_EMPTY`, `SEED_HISTORY` | `1`, `1` (seed demo data with history on the first start) |
-| `DEMO_PASSWORD` | the password for every page |
-| `DEEPSEEK_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY` | model keys (primary, fallback and embeddings provider in `config.yaml`); `python -m scripts.probe_provider` checks that each works |
+| `PUBLIC_BASE_URL` | the API's public URL, for payment links (Railway's `api` service and Render set it themselves) |
+| `DASHBOARD_URL` | the dashboard's public URL, linked from the chat UI (optional) |
+| `DEMO_PASSWORD` | optional: leave unset for a public demo; set it to ask for a password on every page |
+| `DEEPSEEK_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY` | model keys (primary, the fallback chain and embeddings in `config.yaml`; a fallback whose key is missing is skipped); `python -m scripts.probe_provider` checks that each works |
 | `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `TEST_INBOX` | optional, real email to a test inbox only |
 
 Deploy, then open `/health`: it should show 16 products, 150 leads and both keys `true`. The first start takes a minute longer because it seeds and embeds the knowledge base. If a key is wrong the service still starts (the KB is embedded locally and re-embedded on the next `/admin/reload`), and `/health` shows what is missing.
 
-**3. Dashboard service.** Same steps, same `DATABASE_URL` and `DEMO_PASSWORD`, with `APP_ROLE=dashboard`, `SCHEDULER_ENABLED=0`, health check path `/_stcore/health`. The dashboard reads the same database; it does not need the model keys unless you generate reports from it.
+**3. Dashboard service.** Same steps, same `DATABASE_URL` (and `DEMO_PASSWORD`, if any), with `APP_ROLE=dashboard`, `SCHEDULER_ENABLED=0`, `PUBLIC_BASE_URL` = the API's URL, health check path `/_stcore/health`. The dashboard reads the same database; it does not need the model keys unless you generate reports from it.
 
 On Render you can also use the blueprint: New → Blueprint → this repo (`render.yaml` defines both services; it asks for the secrets). On any other Docker host: build the `Dockerfile`; set `APP_ROLE`, `PORT`, `DATABASE_URL` (Postgres with the `vector` extension available) and the same secrets.
 
 **4. Keep it awake.** Free instances sleep when idle (Railway after a few minutes without traffic, Render after 15), which stops the in-process follow-up worker and the 21:00 report until the next request. A free cron ping fixes that: at [cron-job.org](https://cron-job.org) (or any uptime monitor) add a GET to `https://<api-url>/health` every 10 minutes, and another to `https://<dashboard-url>/_stcore/health`. `/health` needs no password. While awake, the scheduler runs follow-ups every 5 minutes on its own. Turn the pings off after the evaluation: a database that is queried every few minutes never suspends, Neon's free plan meters compute hours, and Railway's $5 of monthly usage goes further when the services sleep.
 
-**5. Check from a phone.** Open the API URL (chat UI) and the dashboard URL, log in with the demo password (any user name), send one message, open the Trace link. Then put both URLs at the top of this README.
+**5. Check from a phone.** Open the API URL (chat UI) and the dashboard URL (with the demo password and any user name, if you set one), send one message, open the Trace link. Then put both URLs at the top of this README.
 
 ## Configuration: where to change things
 
@@ -196,7 +250,7 @@ Recipes for likely live change requests: [docs/DEMO.md](docs/DEMO.md#live-change
 | `POST /admin/reset` (`?history=true`) | Drop all data and reseed the demo |
 | `POST /admin/reload` | Re-read `config.yaml`, `products.yaml` and the knowledge base |
 
-When `DEMO_PASSWORD` is set, every route except `/health` asks for it (HTTP Basic auth, any user name).
+`GET /about` describes the deployment (models, links, the demo scenarios) and feeds the chat UI's About panel. When `DEMO_PASSWORD` is set, every route except `/health` and `/about` asks for it (HTTP Basic auth, any user name).
 
 ## Follow-ups
 
