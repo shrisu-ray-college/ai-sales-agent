@@ -220,6 +220,71 @@ def test_side_jobs_go_to_the_model_configured_for_their_purpose(s, monkeypatch):
     assert calls == [("chat", "under-test"), ("slots", lite)] + [("analyzer", lite)] * (1 + cfg["max_retries"]) + [("analyzer", "fb")]
 
 
+def test_gemini_thought_signatures_round_trip_on_tool_calls(s, monkeypatch):
+    """Gemini 3+ signs a step's function call (tool_calls[].extra_content.google.thought_signature) and rejects the
+    next request unless it comes back; a call another model made gets Google's documented dummy instead."""
+    from openai.types.chat import ChatCompletionMessageToolCall
+    requests = []
+
+    class FakeCompletions:
+        def create(self, **kwargs):
+            requests.append(kwargs)
+            usage = type("U", (), {"prompt_tokens": 1, "completion_tokens": 1})()
+            tc = ChatCompletionMessageToolCall.model_validate({
+                "id": "c1", "type": "function", "function": {"name": "get_pricing", "arguments": "{\"plan\": \"pro\"}"},
+                "extra_content": {"google": {"thought_signature": "sig-123"}}})
+            msg = type("M", (), {"content": None, "tool_calls": [tc]})()
+            return type("Resp", (), {"usage": usage, "choices": [type("C", (), {"message": msg})()]})()
+
+    class FakeOpenAI:
+        def __init__(self, **kwargs):
+            self.chat = type("Chat", (), {"completions": FakeCompletions()})()
+
+    import openai
+    monkeypatch.setattr(openai, "OpenAI", FakeOpenAI)
+    monkeypatch.setattr(llm.settings, "GEMINI_API_KEY", "g")
+    gemini = {"provider": "gemini", "model": "gemini-3.5-flash-lite"}
+    res = llm.Router(primary=gemini, fallback=gemini).chat(s, [{"role": "user", "content": "price?"}], purpose="chat")
+    assert res.tool_calls[0].extra == {"extra_content": {"google": {"thought_signature": "sig-123"}}}
+    assert res.as_message()["tool_calls"][0]["extra_content"] == {"google": {"thought_signature": "sig-123"}}
+    # the next request to Gemini carries it; a signature-less call from another model gets the dummy
+    history = [{"role": "user", "content": "price?"}, res.as_message(),
+               {"role": "tool", "tool_call_id": "c1", "content": "{}"},
+               {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "type": "function", "function": {"name": "book_trial", "arguments": "{}"}}]},
+               {"role": "tool", "tool_call_id": "c2", "content": "{}"}]
+    llm.Router(primary=gemini, fallback=gemini).chat(s, history, purpose="chat")
+    sent = requests[-1]["messages"]
+    assert sent[1]["tool_calls"][0]["extra_content"] == {"google": {"thought_signature": "sig-123"}}
+    assert sent[3]["tool_calls"][0]["extra_content"] == llm.SKIP_SIGNATURE
+    assert "extra_content" not in history[3]["tool_calls"][0]           # the caller's messages are not changed
+    # other providers get the plain OpenAI shape
+    monkeypatch.setattr(llm.settings, "GROQ_API_KEY", "k")
+    llm.Router(primary={"provider": "groq", "model": "m"}, fallback=gemini).chat(s, history, purpose="chat")
+    assert "extra_content" not in requests[-1]["messages"][3]["tool_calls"][0]
+
+
+def test_router_waits_out_a_capacity_error_before_falling_back(s, monkeypatch):
+    """Gemini's 503 'experiencing high demand' is a short wait (config overload_wait_seconds), not a fallback."""
+    slept, calls = [], []
+    monkeypatch.setattr(llm.time, "sleep", lambda n: slept.append(n))
+
+    class Overloaded(Exception):
+        status_code = 503
+
+    def fake_call(self, session, target, *a):
+        calls.append(target["model"])
+        if len(calls) == 1:
+            raise Overloaded("Error code: 503 - This model is currently experiencing high demand.")
+        return llm.LLMResult(content="ok", model=target["model"])
+
+    monkeypatch.setattr(llm.Router, "_call", fake_call)
+    res = llm.Router(primary={"provider": "gemini", "model": "m1"}, fallback={"provider": "groq", "model": "m2"}).chat(
+        s, [{"role": "user", "content": "hi"}], purpose="chat")
+    wait = llm.settings.config()["llm"]["overload_wait_seconds"]
+    assert not res.used_fallback and calls == ["m1", "m1"] and slept == [wait + 0.5]
+    assert llm._overloaded(Overloaded("x")) and llm._overloaded(RuntimeError("503 UNAVAILABLE")) and not llm._overloaded(RuntimeError("400 bad"))
+
+
 def test_retry_after_parsing():
     assert llm._retry_after(_RateLimited(retry_after="12")) == 12.0
     assert llm._retry_after(_RateLimited(body="{'error': {'details': [{'retryDelay': '42.5s'}]}}")) == 42.5

@@ -39,6 +39,9 @@ class ToolCall:
     id: str
     name: str
     arguments: dict
+    # Provider-only fields of the call, sent back verbatim on the next request. Gemini 3+ signs each step's
+    # function call (extra_content.google.thought_signature) and rejects the follow-up request without it.
+    extra: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -54,7 +57,7 @@ class LLMResult:
         if self.tool_calls:
             msg["tool_calls"] = [
                 {"id": tc.id, "type": "function",
-                 "function": {"name": tc.name, "arguments": json.dumps(tc.arguments)}}
+                 "function": {"name": tc.name, "arguments": json.dumps(tc.arguments)}, **(tc.extra or {})}
                 for tc in self.tool_calls
             ]
         return msg
@@ -71,6 +74,26 @@ def _api_key(provider_name: str) -> str:
     return settings.api_key(provider(provider_name)["key_env"])
 
 
+SKIP_SIGNATURE = {"google": {"thought_signature": "skip_thought_signature_validator"}}
+
+
+def _with_thought_signatures(messages: list[dict]) -> list[dict]:
+    """Gemini requires every assistant tool call in the history to carry its thought signature. Calls made by
+    another model (the fallback answered the previous round) have none: they get Google's documented dummy,
+    which tells the validator to skip them. Returns new message dicts; the input is not changed."""
+    out = []
+    for m in messages:
+        if m.get("role") == "assistant" and m.get("tool_calls"):
+            calls = []
+            for tc in m["tool_calls"]:
+                if not ((tc.get("extra_content") or {}).get("google") or {}).get("thought_signature"):
+                    tc = {**tc, "extra_content": SKIP_SIGNATURE}
+                calls.append(tc)
+            m = {**m, "tool_calls": calls}
+        out.append(m)
+    return out
+
+
 def parse_json(text: str | None) -> dict:
     """The JSON object in a model reply. Models in JSON mode without schema enforcement (Gemma, GPT-OSS) sometimes
     wrap it in a code fence or add a sentence; take the outermost {...}. Raises json.JSONDecodeError like json.loads."""
@@ -85,6 +108,14 @@ def parse_json(text: str | None) -> dict:
             raise
         data = json.loads(text[start:end + 1])
     return data if isinstance(data, dict) else {}
+
+
+def _overloaded(exc: Exception) -> bool:
+    """A capacity error (503, UNAVAILABLE, 'high demand', 'overloaded') rather than a bad request or a quota."""
+    if getattr(exc, "status_code", None) in (502, 503, 529):
+        return True
+    text = str(exc).lower()
+    return "unavailable" in text or "high demand" in text or "overloaded" in text
 
 
 def _retry_after(exc: Exception) -> float | None:
@@ -158,6 +189,8 @@ class Router:
                     session.flush()
                     simulated = "simulated" in last_error or "missing API key" in last_error
                     wait = _retry_after(exc)
+                    if wait is None and _overloaded(exc):      # 503 "high demand": a short wait beats burning the fallback's quota
+                        wait = cfg.get("overload_wait_seconds", 5)
                     if wait is not None and wait <= max_wait and waits_left > 0:
                         waits_left -= 1
                         attempt -= 1                      # a rate-limit wait does not use up an attempt
@@ -175,8 +208,11 @@ class Router:
         key = _api_key(target["provider"])
         if not key:
             raise RuntimeError(f"missing API key for {target['provider']}")
-        client = OpenAI(api_key=key, base_url=provider(target["provider"])["base_url"],
+        base_url = provider(target["provider"])["base_url"] or ""
+        client = OpenAI(api_key=key, base_url=base_url or None,
                         timeout=settings.config()["llm"]["timeout_seconds"], max_retries=0)
+        if "googleapis.com" in base_url:
+            messages = _with_thought_signatures(messages)
         kwargs = {"model": target["model"], "messages": messages, "temperature": target.get("temperature", 0.3)}
         extra = dict(target.get("extra_body") or {})   # provider-specific fields from config (e.g. Gemini thinking_config)
         if target.get("reasoning_effort"):            # reasoning models (gpt-oss, Gemini 3+): keep the chat snappy
@@ -210,7 +246,8 @@ class Router:
                 args = json.loads(tc.function.arguments or "{}")
             except json.JSONDecodeError:
                 args = {}
-            calls.append(ToolCall(id=tc.id, name=tc.function.name, arguments=args))
+            extra = {k: v for k, v in (getattr(tc, "model_extra", None) or {}).items() if v is not None}
+            calls.append(ToolCall(id=tc.id, name=tc.function.name, arguments=args, extra=extra))
         return LLMResult(content=msg.content, tool_calls=calls, model=target["model"])
 
 
