@@ -53,6 +53,17 @@ jobs:
             rerun) LABEL="${{ inputs.label }}" sh scripts/finish.sh --rerun ;;
             *)     sh scripts/finish.sh ;;
           esac
+      - name: Keep the raw results whatever happens next
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results-${{ github.run_id }}
+          path: |
+            evals/results/
+            reports/daily_*.md
+            docs/UNIT_ECONOMICS.md
+          if-no-files-found: warn
+          retention-days: 30
       - name: Fold the results into the docs
         run: python scripts/publish_evals.py --label "${{ inputs.label }}" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Commit as the repository owner and push
@@ -63,5 +74,13 @@ jobs:
           if git diff --cached --quiet; then echo "nothing changed"; exit 0; fi
           git commit -m "Evaluation results (${{ inputs.mode }}${{ inputs.label && format(', {0}', inputs.label) || '' }}): $(date -u +%Y-%m-%d)" \
                      -m "Produced by the Evals workflow: scripts/finish.sh then scripts/publish_evals.py."
-          git push origin HEAD:${{ github.ref_name }}
+          # The branch may have moved during the (long) run: replay the results commit on top of it.
+          for attempt in 1 2 3; do
+            git fetch origin ${{ github.ref_name }}
+            git rebase origin/${{ github.ref_name }} || { git rebase --abort; exit 1; }
+            git push origin HEAD:${{ github.ref_name }} && break
+            [ "$attempt" = 3 ] && exit 1
+            sleep 15
+          done
           echo "### Committed $(git rev-parse --short HEAD) to ${{ github.ref_name }}" >> "$GITHUB_STEP_SUMMARY"
+          { echo "## Published"; echo; cat evals/published/baseline.md; } >> "$GITHUB_STEP_SUMMARY"

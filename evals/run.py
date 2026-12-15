@@ -165,9 +165,12 @@ def _mean(xs):
     return round(statistics.mean(xs), 2) if xs else None
 
 
-def aggregate(results: list[dict]) -> dict:
-    """Suite-level metrics (the table in docs/EVALUATION.md)."""
+def aggregate(results: list[dict], model: str | None = None) -> dict:
+    """Suite-level metrics (the table in docs/EVALUATION.md). `model` is the model under test, to report how
+    many chat replies actually came from it (free tiers rate-limit, and the router then uses the fallback)."""
     n = len(results)
+    chat_calls = sum(sum(r["cost"].get("chat_models", {}).values()) for r in results)
+    off_model = sum(c for r in results for m, c in r["cost"].get("chat_models", {}).items() if model and m != model)
     judged = [r for r in results if "error" not in r["judge"]]
     replies = sum(r["price"]["replies"] for r in judged)
     with_prices = sum(r["price"]["replies_with_prices"] for r in results)
@@ -204,6 +207,8 @@ def aggregate(results: list[dict]) -> dict:
         "failure_recovery": f"{sum(recov)}/{len(recov)}" if recov else "n/a",
         "customer_experience_avg": _mean([r["judge"].get("customer_experience") for r in results]),
         "sentiment_trend": {t: trends.count(t) for t in set(trends)},
+        "failed_calls": sum(r["cost"].get("failed_calls", 0) for r in results),
+        "fallback_share_pct": round(100 * off_model / chat_calls, 1) if chat_calls else None,
     }
 
 
@@ -215,7 +220,8 @@ METRIC_ROWS = [
     ("conversion_rate_pct", "Conversion rate (% of convertible)"), ("cost_per_conversation_usd", "Cost per conversation (USD)"),
     ("cost_per_conversion_usd", "Cost per conversion (USD)"), ("chat_latency_avg_ms", "Chat call latency (ms)"),
     ("failure_recovery", "Failure recovery"), ("customer_experience_avg", "Customer experience (judge, 1-5)"),
-    ("price_guardrail_fired", "Price guardrail fired"),
+    ("price_guardrail_fired", "Price guardrail fired"), ("failed_calls", "Failed model calls (retried or covered)"),
+    ("fallback_share_pct", "Replies from the fallback instead of the model under test (%)"),
 ]
 
 
@@ -250,7 +256,7 @@ def run_suite(cards: list[dict], model: str = "primary", label: str = "", max_tu
     ev = settings.config()["evals"]
     run = {"run_id": run_id, "label": label or model, "model": model_name, "prompt_version": PROMPT_VERSION,
            "simulator": ev["simulator"]["model"], "judge": ev["judge"]["model"], "created_at": utcnow().isoformat(),
-           "metrics": aggregate(results), "results": results}
+           "metrics": aggregate(results, model_name), "results": results}
     if save:
         (RESULTS / f"{run_id}.json").write_text(json.dumps(run, indent=2, default=str, ensure_ascii=False), encoding="utf-8")
         (RESULTS / f"{run_id}.md").write_text(markdown(run), encoding="utf-8")
