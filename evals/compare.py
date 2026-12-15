@@ -2,15 +2,42 @@
 
     python -m evals.compare <run_id or label> <run_id or label>
 
-A label matches its most recent run. Prints a markdown table for docs/EVALUATION.md or docs/MODELS.md.
+A label matches its most recent run. A run that is not in the database (another machine ran it, e.g. the
+baseline that the Evals workflow published) is read from evals/results/*.json or evals/published/<label>.json.
+Prints a markdown table for docs/EVALUATION.md or docs/MODELS.md.
 """
+import json
 import sys
+from pathlib import Path
 
 from sqlalchemy import select
 
 from app.db import session_scope
 from app.models import EvalRun
-from evals.run import METRIC_ROWS
+from evals.run import METRIC_ROWS, RESULTS, rows_from_run
+
+PUBLISHED = Path(__file__).resolve().parent / "published"
+
+
+def _read(path: Path) -> dict | None:
+    try:
+        run = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return run if isinstance(run, dict) and "run_id" in run and "results" in run else None
+
+
+def load_file(key: str) -> dict | None:
+    """The run `key` names, from disk: a run id or label under evals/results/ (newest wins), else the
+    published copy evals/published/<key>.json."""
+    direct = _read(RESULTS / f"{key}.json")
+    if direct:
+        return direct
+    for path in sorted(RESULTS.glob("*.json"), reverse=True) if RESULTS.exists() else []:
+        run = _read(path)
+        if run and run.get("label") == key:
+            return run
+    return _read(PUBLISHED / f"{key}.json")
 
 
 def load_run(s, key: str) -> list[EvalRun]:
@@ -19,7 +46,10 @@ def load_run(s, key: str) -> list[EvalRun]:
         latest = s.scalar(select(EvalRun.run_id).where(EvalRun.label == key).order_by(EvalRun.id.desc()))
         rows = list(s.scalars(select(EvalRun).where(EvalRun.run_id == latest))) if latest else []
     if not rows:
-        raise SystemExit(f"no eval run '{key}'")
+        run = load_file(key)
+        rows = rows_from_run(run) if run else []
+    if not rows:
+        raise SystemExit(f"no eval run '{key}' in the database, evals/results/ or evals/published/")
     return rows
 
 

@@ -264,13 +264,17 @@ def run_suite(cards: list[dict], model: str = "primary", label: str = "", max_tu
     return run
 
 
+def rows_from_run(run: dict) -> list[EvalRun]:
+    """One eval_runs row per scenario of a run dict (the .json a run writes); not attached to any session."""
+    return [EvalRun(run_id=run["run_id"], label=run["label"], model=run["model"], scenario=r["scenario"],
+                    prompt_version=run.get("prompt_version"), passed=r["passed"],
+                    scores_json={**r, "run_metrics": run["metrics"]}) for r in run["results"]]
+
+
 def record(run: dict, session: Session | None = None) -> None:
     """Store results in the main database: eval_runs rows, failed cases into the review queue."""
     def _write(s: Session):
-        for r in run["results"]:
-            row = EvalRun(run_id=run["run_id"], label=run["label"], model=run["model"], scenario=r["scenario"],
-                          prompt_version=run.get("prompt_version"), passed=r["passed"],
-                          scores_json={**r, "run_metrics": run["metrics"]})
+        for row, r in zip(rows_from_run(run), run["results"]):
             s.add(row)
             s.flush()
             if not r["passed"]:

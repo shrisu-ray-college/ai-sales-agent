@@ -160,3 +160,25 @@ def test_compare_table(scripted, main_db):
         runner.record(run, session=main_db)
     table = compare.compare_rows(compare.load_run(main_db, "before"), compare.load_run(main_db, "after"))
     assert "| Price accuracy (%) | 100.0 | 100.0 |" in table and "| ready_buyer | pass | pass |" in table
+    assert "| Replies from the fallback instead of the model under test (%) | 0.0 | 0.0 |" in table
+
+
+def test_compare_reads_a_published_run_when_the_database_lacks_it(scripted, main_db, tmp_path, monkeypatch):
+    """The Evals workflow's rerun mode runs on a fresh machine: the baseline it compares with is the published json."""
+    scripted["chat"] += [call("get_pricing", plan="pro", duration_months=12), say("₹16,999"),
+                         call("create_payment_link", plan="pro", duration_months=12), say("Link.")]
+    scripted["eval_customer"] += ["ok", "[END]"]
+    run = runner.run_suite(cards("ready_buyer"), label="after-fix", routers_override=runner.routers("primary"), save=False)
+    runner.record(run, session=main_db)
+    published = tmp_path / "published"
+    published.mkdir()
+    baseline = {**run, "run_id": "20250101-000000", "label": "baseline"}
+    (published / "baseline.json").write_text(json.dumps(baseline, default=str), encoding="utf-8")
+    monkeypatch.setattr(compare, "PUBLISHED", published)
+    monkeypatch.setattr(compare, "RESULTS", tmp_path / "results")      # absent: the published copy is the only source
+    rows = compare.load_run(main_db, "baseline")
+    assert [r.scenario for r in rows] == ["ready_buyer"] and rows[0].label == "baseline"
+    table = compare.compare_rows(rows, compare.load_run(main_db, "after-fix"))
+    assert "| baseline (" in table and "| after-fix (" in table and "| ready_buyer | pass | pass |" in table
+    with pytest.raises(SystemExit, match="no eval run 'nope'"):
+        compare.load_run(main_db, "nope")
