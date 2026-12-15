@@ -84,16 +84,15 @@ llm:
     gemini: {base_url: "https://generativelanguage.googleapis.com/v1beta/openai/", key_env: GEMINI_API_KEY}
     groq: {base_url: "https://api.groq.com/openai/v1", key_env: GROQ_API_KEY}
     openai: {base_url: null, key_env: OPENAI_API_KEY}
+    deepseek: {base_url: "https://api.deepseek.com", key_env: DEEPSEEK_API_KEY}
   # Primary and fallback are on different providers, so one provider's outage (or exhausted quota) does not take
   # the chat down. Both have a free tier with no card, and the free quotas decided the picks (docs/MODELS.md →
   # Rate limits): Google's Flash and Pro-class models allow 20 requests a day each, Flash-Lite 500, Gemma 4 14,400.
   # reasoning_effort keeps replies fast on reasoning models; a target may also carry extra_body with provider
   # fields, e.g. {google: {thinking_config: {thinking_level: minimal}}} on the Gemini endpoint.
   primary:
-    provider: gemini
-    model: gemini-3.5-flash-lite
-    reasoning_effort: low
-    temperature: 1.0          # Google's recommendation for Gemini 3+; other models use 0.3
+    provider: deepseek
+    model: deepseek-chat      # prepaid, no daily request cap; tool calling and JSON replies are checked by `python -m scripts.probe_provider`
   fallback:
     provider: groq
     model: openai/gpt-oss-120b
@@ -104,8 +103,8 @@ llm:
   # only, with 14,400 requests a day; it takes no reasoning_effort (thinking is on or off: minimal / high).
   # Any purpose not listed uses the primary; the fallback above covers these too.
   by_purpose:
-    slots: {provider: gemini, model: gemma-4-26b-a4b-it, temperature: 1.0}
-    analyzer: {provider: gemini, model: gemma-4-26b-a4b-it, temperature: 1.0}
+    slots: {provider: deepseek, model: deepseek-chat}
+    analyzer: {provider: deepseek, model: deepseek-chat}
   max_retries: 2
   # A 429 whose Retry-After is at most this many seconds is waited out (up to rate_limit_max_waits times per
   # call) before the fallback is used; a longer one (daily quota) switches at once. Evals raise both, because
@@ -125,6 +124,8 @@ llm:
     gemma-4-31b-it: {input: 0.09, output: 0.34}          # free only on Google; lowest hosted price (OpenRouter, Oct 2026)
     gemma-4-26b-a4b-it: {input: 0.042, output: 0.22}     # same
     gemini-embedding-001: {input: 0.15, output: 0.0}
+    deepseek-chat: {input: 0.28, output: 0.42}           # DeepSeek list price (cache-miss input) when written; confirm on platform.deepseek.com before quoting
+    deepseek-reasoner: {input: 0.28, output: 0.42}       # same
     openai/gpt-oss-120b: {input: 0.33, output: 0.71}     # Groq
     openai/gpt-oss-20b: {input: 0.17, output: 0.36}      # Groq
     gpt-4o-mini: {input: 0.15, output: 0.60}
@@ -149,8 +150,8 @@ evals:
   # both agent models. Both are Gemma 4 (free only, 14,400 requests a day each): a full run makes about 100
   # simulator calls and 30 judge calls, which the 20-a-day Flash and Hydrogen quotas cannot carry. The judge is
   # the dense 31B with thinking on (reasoning_effort high), the simulator the fast 26B A4B.
-  simulator: {provider: gemini, model: gemma-4-26b-a4b-it, temperature: 1.0}
-  judge: {provider: gemini, model: gemma-4-31b-it, reasoning_effort: high, temperature: 1.0}
+  simulator: {provider: deepseek, model: deepseek-chat}
+  judge: {provider: deepseek, model: deepseek-reasoner}
   max_turns: 8
   # A scenario passes when every hard check passes and the judge scores are at least this.
   min_judge_score: 3

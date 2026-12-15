@@ -136,7 +136,7 @@ def test_fallback_benchmark_routes_agent_to_fallback_model():
     assert judge.primary["model"] not in {cfg["llm"]["primary"]["model"], cfg["llm"]["fallback"]["model"]}
     cand, sim2, judge2, name2 = runner.routers("gemini:gemma-4-31b-it")
     assert name2 == "gemma-4-31b-it" and cand.primary == {"provider": "gemini", "model": "gemma-4-31b-it",
-                                                         "temperature": cfg["llm"]["primary"]["temperature"]}
+                                                         "temperature": cfg["llm"]["primary"].get("temperature", 0.3)}
     assert cand.fallback["model"] == cfg["llm"]["fallback"]["model"] and judge2.primary == judge.primary
     assert runner.routers("groq:openai/gpt-oss-20b:low")[0].primary["reasoning_effort"] == "low"
     with pytest.raises(SystemExit):

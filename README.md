@@ -86,7 +86,7 @@ Cost per conversation and per conversion measured from `llm_calls`, compared wit
 
 ```bash
 uv venv .venv && uv pip install -r requirements.txt   # or: python -m venv .venv && pip install -r requirements.txt
-cp .env.example .env                                    # add GEMINI_API_KEY (and GROQ_API_KEY for the fallback)
+cp .env.example .env                                    # add DEEPSEEK_API_KEY (and GROQ_API_KEY for the fallback)
 python seed.py --history                                # schema, products, 30 leads, KB, 14 days of generated history
 uvicorn app.main:app --reload                           # chat UI at http://localhost:8000/
 streamlit run dashboard.py                              # dashboard at http://localhost:8501/
@@ -140,7 +140,7 @@ Render asks for a payment card before it creates any service, free ones included
 | `DATABASE_URL` | the Neon connection string |
 | `SEED_IF_EMPTY`, `SEED_HISTORY` | `1`, `1` (seed demo data with history on the first start) |
 | `DEMO_PASSWORD` | the password for every page |
-| `GEMINI_API_KEY`, `GROQ_API_KEY` | model keys (primary and fallback provider in `config.yaml`) |
+| `DEEPSEEK_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY` | model keys (primary, fallback and embeddings provider in `config.yaml`); `python -m scripts.probe_provider` checks that each works |
 | `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `TEST_INBOX` | optional, real email to a test inbox only |
 
 Deploy, then open `/health`: it should show 16 products, 150 leads and both keys `true`. The first start takes a minute longer because it seeds and embeds the knowledge base. If a key is wrong the service still starts (the KB is embedded locally and re-embedded on the next `/admin/reload`), and `/health` shows what is missing.

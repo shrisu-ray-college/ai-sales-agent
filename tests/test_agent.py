@@ -200,7 +200,7 @@ def test_side_jobs_go_to_the_model_configured_for_their_purpose(s, monkeypatch):
     """Slot extraction and the analysis run on llm.by_purpose's lite model, even for an eval router whose primary is
     the model under test; chat stays on the primary; the fallback covers both."""
     cfg = llm.settings.config()["llm"]
-    assert cfg["by_purpose"]["slots"]["model"] == cfg["by_purpose"]["analyzer"]["model"] != cfg["primary"]["model"]
+    assert cfg["by_purpose"]["slots"]["model"] == cfg["by_purpose"]["analyzer"]["model"]
     calls = []
 
     def fake_call(self, session, target, messages, purpose, *a):
