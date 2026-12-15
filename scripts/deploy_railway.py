@@ -82,15 +82,27 @@ def workspace_id(token):
 
 
 def find_project(token, wid, name):
+    """The project called `name`; otherwise the only project there is (the Free plan allows one, and the
+    user may have created it by hand under another name). None when something has to be created."""
     if wid:
         q = "query Projects($wid: String!) { projects(workspaceId: $wid) { edges { node { id name } } } }"
         data = gql(token, q, {"wid": wid})
     else:
         data = gql(token, "query Projects { projects { edges { node { id name } } } }")
-    for edge in data["projects"]["edges"]:
-        if edge["node"]["name"] == name:
-            return edge["node"]["id"]
-    return None
+    projects = [e["node"] for e in data["projects"]["edges"]]
+    exact = [p for p in projects if p["name"] == name]
+    chosen = exact[0] if exact else (projects[0] if len(projects) == 1 else None)
+    return (chosen["id"], chosen["name"]) if chosen else (None, name)
+
+
+def pick_service(existing, role):
+    """Adopt a service the user created by hand: `api`, `sales-agent-api`, `my-api`… for role `api`."""
+    names = sorted(existing, key=lambda n: (n.lower() != role, len(n)))
+    for n in names:
+        low = n.lower()
+        if low == role or low.endswith(f"-{role}") or low.endswith(f"_{role}") or low.endswith(f" {role}"):
+            return n, existing[n]
+    return None, None
 
 
 def create_project(token, wid, name):
@@ -179,16 +191,17 @@ def set_variables(token, pid, eid, sid, variables):
 
 
 def ensure_domain(token, pid, eid, sid):
+    """(domain, target port). An existing domain is kept as is, including the port the user chose for it."""
     q = ("query Domains($pid: String!, $eid: String!, $sid: String!) "
-         "{ domains(projectId: $pid, environmentId: $eid, serviceId: $sid) { serviceDomains { domain } } }")
+         "{ domains(projectId: $pid, environmentId: $eid, serviceId: $sid) { serviceDomains { domain targetPort } } }")
     found = gql(token, q, {"pid": pid, "eid": eid, "sid": sid})["domains"]["serviceDomains"]
     if found:
-        return found[0]["domain"]
+        return found[0]["domain"], found[0].get("targetPort")
     q = "mutation DomainCreate($input: ServiceDomainCreateInput!) { serviceDomainCreate(input: $input) { domain } }"
     try:
-        return gql(token, q, {"input": {"serviceId": sid, "environmentId": eid, "targetPort": int(PORT)}})["serviceDomainCreate"]["domain"]
+        return gql(token, q, {"input": {"serviceId": sid, "environmentId": eid, "targetPort": int(PORT)}})["serviceDomainCreate"]["domain"], int(PORT)
     except GqlError:
-        return gql(token, q, {"input": {"serviceId": sid, "environmentId": eid}})["serviceDomainCreate"]["domain"]
+        return gql(token, q, {"input": {"serviceId": sid, "environmentId": eid}})["serviceDomainCreate"]["domain"], None
 
 
 def deploy(token, sid, eid, commit):
@@ -289,7 +302,7 @@ def main():
         env("NEON_API_KEY", required=True), env("NEON_PROJECT_NAME", f"sales-agent-{owner}"), env("NEON_REGION", "aws-ap-southeast-1"))
 
     wid = workspace_id(token)
-    pid = find_project(token, wid, project_name)
+    pid, project_name = find_project(token, wid, project_name)
     if pid:
         print(f"Railway: project {project_name} ({pid})")
     else:
@@ -301,26 +314,29 @@ def main():
     if env("PRESEED", "1") != "0":
         preseed(database_url)
 
-    common = {"DATABASE_URL": database_url, "DEMO_PASSWORD": password, "PORT": PORT, "PYTHONUNBUFFERED": "1",
+    common = {"DATABASE_URL": database_url, "DEMO_PASSWORD": password, "PYTHONUNBUFFERED": "1",
               "OPENAI_API_KEY": env("OPENAI_API_KEY", ""), "GROQ_API_KEY": env("GROQ_API_KEY", "")}
     specs = [
         ("api", {**common, "APP_ROLE": "api", "SEED_IF_EMPTY": "1", "SEED_HISTORY": "1"}, "/health"),
         ("dashboard", {**common, "APP_ROLE": "dashboard", "SCHEDULER_ENABLED": "0"}, "/_stcore/health"),
     ]
     urls, started = {}, {}
-    for name, variables, health in specs:
-        sid = existing.get(name)
+    for role, variables, health in specs:
+        name, sid = pick_service(existing, role)
         if sid:
             connect_branch(token, sid, repo_slug, branch)
             print(f"Railway: {name} ({sid}) follows {repo_slug}@{branch}")
         else:
-            sid = create_service(token, pid, name, repo_slug, branch)
+            name, sid = role, create_service(token, pid, role, repo_slug, branch)
             print(f"Railway: created {name} ({sid}) from {repo_slug}@{branch}")
         applied = configure_instance(token, sid, eid, health, region)
-        set_variables(token, pid, eid, sid, variables)
-        urls[name] = f"{SCHEME}://{ensure_domain(token, pid, eid, sid)}"
-        started[name] = deploy(token, sid, eid, commit)
-        print(f"    settings {sorted(applied)}; deployment {started[name]}")
+        domain, port = ensure_domain(token, pid, eid, sid)
+        if port:                                   # the domain routes to a fixed port: make the app listen there
+            variables = {**variables, "PORT": str(port)}
+        set_variables(token, pid, eid, sid, variables)   # otherwise Railway injects PORT and routes to it
+        urls[role] = f"{SCHEME}://{domain}"
+        started[role] = deploy(token, sid, eid, commit)
+        print(f"    settings {sorted(applied)}; port {port or 'injected by Railway'}; deployment {started[role]}")
 
     minutes = int(env("WAIT_MINUTES", "20"))
     results = {}
