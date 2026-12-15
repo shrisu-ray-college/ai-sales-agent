@@ -131,7 +131,7 @@ Cost: one shared secret and no roles; enough for a demo, not for production.
 
 ### D-28: One image, two roles, one blueprint, external database
 Situation: the API and dashboard share all code and one database; free hosting is enough for the demo.
-Decision: one Docker image; `APP_ROLE` picks uvicorn or Streamlit. `render.yaml` defines both services; the database is a free Neon Postgres in the same region, entered as `DATABASE_URL` (Render's own Postgres is kept as a commented alternative). An empty database is seeded on first start.
+Decision: one Docker image; `APP_ROLE` picks uvicorn or Streamlit. The host is whichever free Docker platform the account can use without a payment card: Railway's free plan today (`scripts/deploy_railway.py`), Render via `render.yaml` / `scripts/deploy.py` when a card is on file. The database is a free Neon Postgres in the same region, entered as `DATABASE_URL`. An empty database is seeded once, by the deploy workflow or by the API on first start.
 Cost: free instances sleep, which pauses the in-process scheduler; a free cron ping keeps them awake during the evaluation window (README → Deploy).
 
 ### D-29: Tool schemas are built from the catalogue
@@ -158,7 +158,7 @@ Cost: the id says nothing about *what* changed, so the run label (`--label after
 ### D-33: An in-memory sliding-window rate limit, not a gateway
 Situation: a public demo URL with a shared password needs a ceiling on model spend.
 Decision: `/chat` allows 12 messages per lead and 60 in total per minute (`config.yaml` → `rate_limit`), tracked in process memory, answered with 429 and `Retry-After`. No extra service.
-Cost: the limits are per process, so a scaled-out deployment multiplies them, and a restart forgets them; both are fine for one Render instance. Redis or the platform's rate limiting is the upgrade path.
+Cost: the limits are per process, so a scaled-out deployment multiplies them, and a restart forgets them; both are fine for one instance of the API. Redis or the platform's rate limiting is the upgrade path.
 
 ### D-34: Additive column migration at start-up instead of Alembic
 Situation: adding `prompt_version` broke an already-seeded Postgres database, which is exactly what a redeploy against Neon would do.

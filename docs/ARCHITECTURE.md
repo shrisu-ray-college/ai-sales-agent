@@ -134,6 +134,6 @@ Every send goes through `channels.send()`, which checks opt-out and consent and 
 
 ## Deployment
 
-One Docker image runs either the API or the dashboard (`APP_ROLE`), both pointing at the same Postgres (Neon, free tier, with pgvector). `render.yaml` defines the two Render web services; `DATABASE_URL` is pasted in as a secret. A `DEMO_PASSWORD` protects every page on the public URL. On first start against an empty database the API seeds demo data.
+One Docker image runs either the API or the dashboard (`APP_ROLE`), both pointing at the same Postgres (Neon, free tier, with pgvector). The services run on Railway's free plan, created and configured by `scripts/deploy_railway.py` from the **Deploy to Railway** workflow (`render.yaml` and `scripts/deploy.py` do the same on Render, which needs a card on file); `DATABASE_URL` and the keys are service variables, never in the repo. A `DEMO_PASSWORD` protects every page on the public URL. The database is seeded once (by the deploy workflow, or by the API on first start against an empty database).
 
 Two things are specific to hosted Postgres and are handled in `app/db.py`: connections are pinged before use because Neon suspends an idle database, and every `String(n)` value is clipped to its column length before a flush, because Postgres rejects over-long values that SQLite silently accepts. The whole test suite runs on Postgres with `TEST_DATABASE_URL` (see README).
