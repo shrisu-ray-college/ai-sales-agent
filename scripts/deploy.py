@@ -31,6 +31,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+for _stream in (sys.stdout, sys.stderr):          # some consoles (Windows cp1252) cannot print arrows or accents
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 RENDER = "https://api.render.com/v1"
 NEON = "https://console.neon.tech/api/v2"
 IN_ACTIONS = bool(os.environ.get("GITHUB_ACTIONS"))

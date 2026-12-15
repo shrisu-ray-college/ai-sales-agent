@@ -34,7 +34,7 @@ import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from deploy import annotate, env, fail, neon_database_url, redact  # noqa: E402
+from deploy import annotate, env, fail, neon_database_url, neon_org_id, redact  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 API = "https://backboard.railway.com/graphql/v2"
@@ -298,8 +298,11 @@ def main():
     region = os.environ.get("RAILWAY_REGION", "asia-southeast1-eqsg3a")
     owner = repo_slug.split("/")[0].lower()
 
-    database_url = env("DATABASE_URL") or neon_database_url(
-        env("NEON_API_KEY", required=True), env("NEON_PROJECT_NAME", f"sales-agent-{owner}"), env("NEON_REGION", "aws-ap-southeast-1"))
+    database_url = env("DATABASE_URL")
+    if not database_url:
+        neon_key = env("NEON_API_KEY", required=True)
+        database_url = neon_database_url(neon_key, env("NEON_PROJECT_NAME", f"sales-agent-{owner}"),
+                                         env("NEON_REGION", "aws-ap-southeast-1"), neon_org_id(neon_key, env("NEON_ORG_ID")))
 
     wid = workspace_id(token)
     pid, project_name = find_project(token, wid, project_name)
