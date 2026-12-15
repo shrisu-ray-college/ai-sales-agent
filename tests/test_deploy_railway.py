@@ -91,11 +91,12 @@ class RailwayFake(Fake):
 
     def op_Domains(self, st, v, q):
         d = st["rw_domains"].get(v["sid"])
-        return {"data": {"domains": {"serviceDomains": [{"domain": d}] if d else []}}}
+        return {"data": {"domains": {"serviceDomains": [{"domain": d, "targetPort": st["rw_ports"].get(v["sid"])}] if d else []}}}
 
     def op_DomainCreate(self, st, v, q):
         host = self.headers["Host"]
         st["rw_domains"][v["input"]["serviceId"]] = host           # the fake app lives on the same socket
+        st["rw_ports"][v["input"]["serviceId"]] = v["input"].get("targetPort")
         return {"data": {"serviceDomainCreate": {"domain": host}}}
 
     def op_Deploy(self, st, v, q):
@@ -122,7 +123,7 @@ class RailwayFake(Fake):
 @pytest.fixture
 def fake():
     RailwayFake.state = {"services": {}, "projects": [], "log": [], "reject_runtime": False,
-                         "rw_projects": [], "rw_vars": {}, "rw_source": {}, "rw_settings": {}, "rw_domains": {}, "rw_deploys": {}}
+                         "rw_projects": [], "rw_vars": {}, "rw_source": {}, "rw_settings": {}, "rw_domains": {}, "rw_ports": {}, "rw_deploys": {}}
     srv = HTTPServer(("127.0.0.1", 0), RailwayFake)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_port}", RailwayFake.state
@@ -208,3 +209,22 @@ def test_missing_github_app_gives_an_actionable_message(fake):
     r = run(base, {"DATABASE_URL": "postgresql://x:y@db.example/sales"})
     assert r.returncode == 1
     assert "Configure GitHub App" in r.stderr
+
+
+def test_adopts_a_hand_made_project_and_services(fake):
+    """The user clicked through Railway's UI first: one project with its own name, services named
+    sales-agent-api / sales-agent-dashboard, domains already generated on port 8000."""
+    base, st = fake
+    st["rw_projects"].append({"id": "proj-9", "name": "ai-sales-agent", "env": "env-prod",
+                              "services": {"sales-agent-dashboard": "svc-d", "sales-agent-api": "svc-a"}})
+    st["rw_vars"].update({"svc-a": {}, "svc-d": {}})
+    st["rw_domains"].update({"svc-a": "api.example", "svc-d": "dash.example"})
+    st["rw_ports"].update({"svc-a": 8000, "svc-d": 8000})
+    r = run(base, {"DATABASE_URL": "postgresql://x:y@db.example/sales", "WAIT_MINUTES": "0"})
+    assert r.returncode == 0, r.stderr + r.stdout
+    assert not [1 for kind, op, *_ in st["log"] if op in ("ProjectCreate", "ServiceCreate", "DomainCreate")]
+    assert len(st["rw_projects"]) == 1 and set(st["rw_projects"][0]["services"]) == {"sales-agent-dashboard", "sales-agent-api"}
+    assert st["rw_vars"]["svc-a"]["APP_ROLE"] == "api" and st["rw_vars"]["svc-d"]["APP_ROLE"] == "dashboard"
+    assert st["rw_vars"]["svc-a"]["PORT"] == "8000" and st["rw_settings"]["svc-d"]["healthcheckPath"] == "/_stcore/health"
+    assert "api: http://api.example" in r.stdout and "dashboard: http://dash.example" in r.stdout
+
