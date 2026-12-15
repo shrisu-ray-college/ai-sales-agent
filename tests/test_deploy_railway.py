@@ -35,7 +35,8 @@ class RailwayFake(Fake):
         if self.headers.get("Authorization") != "Bearer rt":
             return self._send(200, {"errors": [{"message": "Not Authorized"}]})
         handler = getattr(self, "op_" + op)
-        return self._send(200, handler(st, v, body["query"]))
+        out = handler(st, v, body["query"])
+        return self._send(out.pop("_status", 200), out)        # input validation errors come back as HTTP 400, like the real API
 
     # --- operations ---------------------------------------------------------
     def op_Me(self, st, v, q):
@@ -78,7 +79,7 @@ class RailwayFake(Fake):
     def op_InstanceUpdate(self, st, v, q):
         bad = [k for k in v["input"] if k in st.get("reject_fields", ())]
         if bad:
-            return {"errors": [{"message": f'Field "{bad[0]}" is not defined by type "ServiceInstanceUpdateInput".'}]}
+            return {"errors": [{"message": f'Field "{bad[0]}" is not defined by type "ServiceInstanceUpdateInput".'}], "_status": 400}
         st["rw_settings"][v["sid"]] = v["input"]
         return {"data": {"serviceInstanceUpdate": True}}
 
@@ -153,7 +154,8 @@ def test_first_run_creates_project_services_domains_and_waits(fake):
     assert list(st["rw_source"].values()) == [("shrisu-ray-college/ai-sales-agent", "main")] * 2
     api_sid, dash_sid = st["rw_projects"][0]["services"]["api"], st["rw_projects"][0]["services"]["dashboard"]
     assert st["rw_settings"][api_sid]["healthcheckPath"] == "/health" and st["rw_settings"][api_sid]["region"] == "asia-southeast1-eqsg3a"
-    assert st["rw_settings"][api_sid]["builder"] == "DOCKERFILE" and st["rw_settings"][dash_sid]["healthcheckPath"] == "/_stcore/health"
+    assert st["rw_settings"][api_sid]["dockerfilePath"] == "Dockerfile" and "builder" not in st["rw_settings"][api_sid]
+    assert st["rw_settings"][dash_sid]["healthcheckPath"] == "/_stcore/health"
     api_vars, dash_vars = st["rw_vars"][api_sid], st["rw_vars"][dash_sid]
     assert api_vars["DATABASE_URL"].startswith("postgresql://u:p@ep-new") and api_vars["APP_ROLE"] == "api" and api_vars["SEED_HISTORY"] == "1"
     assert dash_vars["APP_ROLE"] == "dashboard" and dash_vars["SCHEDULER_ENABLED"] == "0" and dash_vars["DEMO_PASSWORD"] == "pw"
@@ -189,7 +191,7 @@ def test_unknown_fields_and_commit_fall_back(fake):
     r = run(base, {"COMMIT_SHA": "deadbeef", "DATABASE_URL": "postgresql://x:y@db.example/sales"})
     assert r.returncode == 0, r.stderr + r.stdout
     settings = list(st["rw_settings"].values())
-    assert settings and all("region" not in s and s["builder"] == "DOCKERFILE" for s in settings)
+    assert settings and all("region" not in s and s["dockerfilePath"] == "Dockerfile" for s in settings)
     assert all(d["sha"] is None for d in st["rw_deploys"].values())
     assert not [1 for kind, op, *_ in st["log"] if kind == "POST" and op == "/api/v2/projects"]   # external DB: Neon untouched
 
