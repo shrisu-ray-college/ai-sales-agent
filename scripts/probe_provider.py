@@ -73,7 +73,7 @@ def probe(prov: str, model: str, used_by: set[str]) -> dict[str, tuple[bool, str
         bare = {i.split("/", 1)[-1] for i in ids}
         if model in ids or model in bare:
             return "listed"
-        raise RuntimeError(f"not in the provider's model list ({len(ids)} models); check the id")
+        raise RuntimeError(f"not in the provider's model list; it lists: {', '.join(sorted(ids)[:12])}")
     out["model id"] = run_check(listed)
 
     def plain():
@@ -82,12 +82,20 @@ def probe(prov: str, model: str, used_by: set[str]) -> dict[str, tuple[bool, str
     out["plain reply"] = run_check(plain)
 
     def js():
-        r = client.chat.completions.create(model=model, response_format={"type": "json_object"}, messages=[
-            {"role": "user", "content": 'Return JSON with keys "ok" (true) and "plan" ("elite").'}])
-        data = parse_json(r.choices[0].message.content)
-        if data.get("ok") is not True:
-            raise RuntimeError(f"unexpected JSON {clean(data)}")
-        return "valid JSON"
+        """Three tries: an occasional bad reply matters because slots and analysis call this after every message."""
+        bad = []
+        for _ in range(3):
+            raw = client.chat.completions.create(model=model, response_format={"type": "json_object"}, messages=[
+                {"role": "user", "content": 'Return JSON with keys "ok" (true) and "plan" ("elite").'}]).choices[0].message.content
+            try:
+                if parse_json(raw).get("ok") is True:
+                    continue
+                bad.append(f"wrong content {clean(raw)!r}")
+            except ValueError:                                  # JSONDecodeError is a ValueError
+                bad.append(f"not JSON: {clean(raw)!r}")
+        if bad:
+            raise RuntimeError(f"{len(bad)}/3 replies failed; first: {bad[0]}")
+        return "valid JSON 3/3"
     out["JSON mode"] = run_check(js)
 
     def tools():
